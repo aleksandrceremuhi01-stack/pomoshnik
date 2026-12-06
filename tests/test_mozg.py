@@ -168,7 +168,7 @@ def test_tokeny_v_zhurnale_a_teksta_net(caplog):
     caplog.set_level(logging.INFO)
     Mozg(PoddelnoePodklyuchenie(otvet="Секретный ответ"), "Добрыня").otvetit("Мой личный вопрос")
     zapisi = caplog.text
-    assert "к оплате 60" in zapisi
+    assert "всего 60" in zapisi
     assert "Мой личный вопрос" not in zapisi
     assert "Секретный ответ" not in zapisi
 

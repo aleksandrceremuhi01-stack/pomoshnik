@@ -13,8 +13,14 @@ ADRES = "https://ru.wikipedia.org/w/api.php"
 MAKS_TEKST = 1200       # столько букв статьи просим у Википедии
 MAKS_VSLUH = 400        # столько букв читаем вслух (2–3 предложения)
 # Значки, которые голос прочитает неправильно
-EDINICY = {"км²": "квадратных километров", "км³": "кубических километров", "м²": "квадратных метров",
-           "°C": " градусов", "°С": " градусов", "%": " процентов", "²": "", "³": ""}
+# Значок → (1, 2–4, 5 и больше): «1 квадратный километр», «22 квадратных километра», «5 квадратных километров»
+EDINICY = {
+    "км²": ("квадратный километр", "квадратных километра", "квадратных километров"),
+    "км³": ("кубический километр", "кубических километра", "кубических километров"),
+    "м²": ("квадратный метр", "квадратных метра", "квадратных метров"),
+    "°C": ("градус", "градуса", "градусов"), "°С": ("градус", "градуса", "градусов"),
+    "%": ("процент", "процента", "процентов"),
+}
 
 # Слова в кратком описании статьи, по которым видно, что это населённый пункт
 NASELENNYJ_PUNKT = re.compile(
@@ -83,23 +89,44 @@ def ochistit(tekst: str) -> str:
     return tekst.strip()
 
 
-def dlya_chteniya(tekst: str, maks: int = MAKS_VSLUH) -> str:
-    """Начало статьи, удобное для чтения вслух: без скобок с переводами и произношением
-    (скобки с годами оставляем) и только целые предложения, не длиннее maks букв."""
-    tekst = re.sub(r"\s*\[[^\[\]]*\]", "", tekst)        # [24] — даты по старому стилю, сноски
-    tekst = re.sub(r"\s*\([^()\d]*\)", "", tekst)
-    for znachok, slovami in EDINICY.items():
-        tekst = tekst.replace(znachok, slovami)
+def zamenit_znachki(tekst: str) -> str:
+    """«31 722 км²» → «31 722 квадратных километра»: значки голос читает плохо."""
+    from pomoshnik.spravki.vremya import slovo_po_chislu
+
+    for znachok, formy in EDINICY.items():
+        def slovami(m, formy=formy):
+            chislo = m.group(1).rstrip()
+            celoe = re.sub(r"\D", "", chislo.split(",")[0])
+            if "," in chislo or not celoe:
+                return f"{chislo} {formy[1]}"  # дробные: «2,5 квадратных километра»
+            return f"{chislo} {slovo_po_chislu(int(celoe), *formy)}"
+        tekst = re.sub(r"(\d[\d\u00a0 ]*(?:,\d+)?)\s*" + re.escape(znachok), slovami, tekst)
+    return tekst.replace("²", "").replace("³", "")
+
+
+def predlozheniya_dlya_chteniya(tekst: str, maks: int = MAKS_VSLUH) -> list[str]:
+    """Предложения статьи, удобные для чтения вслух: без скобок (переводы, годы, звания — вслух это
+    тяжело), без значков, только целые предложения, каждое не длиннее maks букв."""
+    tekst = re.sub(r"\s*\[[^\[\]]*\]", "", tekst)   # [24] — даты по старому стилю, сноски
+    for _ in range(3):                                # скобки бывают вложенные
+        tekst = re.sub(r"\s*\([^()]*\)", "", tekst)
+    tekst = zamenit_znachki(tekst)
     tekst = re.sub(r"\s+([,.;:])", r"\1", tekst)
-    predlozheniya = re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z0-9«])", tekst.strip())
-    rezultat = ""
-    for p in predlozheniya:
-        if p.endswith("...") or p.endswith("…"):
+    rezultat = []
+    for p in re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z0-9«])", tekst.strip()):
+        if not p or p.endswith("...") or p.endswith("…"):
             break  # Википедия обрезала предложение — недоговорённое не читаем
+        if len(p) > maks:
+            p = p[:maks].rsplit(" ", 1)[0] + "."
+        rezultat.append(p)
+    return rezultat
+
+
+def dlya_chteniya(tekst: str, maks: int = MAKS_VSLUH) -> str:
+    """Несколько первых предложений, всего не длиннее maks букв."""
+    rezultat = ""
+    for p in predlozheniya_dlya_chteniya(tekst, maks):
         if rezultat and len(rezultat) + len(p) + 1 > maks:
             break
         rezultat = f"{rezultat} {p}".strip()
-        if len(rezultat) > maks:
-            rezultat = rezultat[:maks].rsplit(" ", 1)[0] + "."
-            break
     return rezultat

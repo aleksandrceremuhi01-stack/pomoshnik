@@ -15,7 +15,7 @@ from pomoshnik.spravki.gorod import Gorod
 from pomoshnik.spravki.internet import Internet, OshibkaSeti
 from pomoshnik.spravki.kursy import Kursy, kody_iz_teksta
 from pomoshnik.spravki.pogoda import Pogoda, pro_zont, svodka
-from pomoshnik.spravki.vikipediya import Vikipediya, dlya_chteniya
+from pomoshnik.spravki.vikipediya import MAKS_VSLUH, Vikipediya, predlozheniya_dlya_chteniya
 
 zhurnal = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ FRAZY_SPRAVOK = {
     "podskazka": " Если вы живёте в другом городе, скажите, например: {imya}, я живу в Москве. "
                  "Только вместо Москвы назовите свой город.",
     "vikipediya": "В Википедии написано: {tekst}",
+    "podrobnee": " Рассказать подробнее?",
     "net_v_vikipedii": "В Википедии я про это ничего не нашёл.",
     "oshibka": "Не получилось узнать. Попробуйте, пожалуйста, ещё раз чуть позже.",
 }
@@ -102,9 +103,13 @@ VREMYA = re.compile(r"который\s+(?:сейчас\s+)?час|сколько
 DATA = re.compile(r"какое\s+(?:сегодня\s+)?число|какой\s+(?:сегодня\s+)?день\s+недели|какой\s+сегодня\s+день"
                   r"|какая\s+(?:сегодня\s+)?дата|какой\s+(?:сейчас\s+)?месяц|какой\s+(?:сейчас\s+)?год")
 POGODA = re.compile(r"погод|сколько\s+(?:сейчас\s+)?градусов|какая\s+(?:сейчас\s+)?температура"
-                    r"|на\s+улице\s+(?:холодно|тепло|мороз)")
+                    r"|(?:на\s+улице|будет|ли)\s+(?:\w+\s+)?(?:холодно|тепло|мороз)")
 # С этими словами вопрос о погоде сложнее (выходные, прошлое, совет) — отдаём GigaChat
-POGODA_SLOZHNO = re.compile(r"недел|выходн|был|вчера|через|одеться|одеть|надеть|утром|вечером|ночью|днем")
+POGODA_SLOZHNO = re.compile(r"недел|был|вчера|через|одеться|одеть|надеть|утром|вечером|ночью|днем")
+VYHODNYE = re.compile(r"\b(?:на|в)\s+выходн\w*|\bвыходные")
+# «да», «подробнее», «расскажи ещё» после справки из Википедии — читаем дальше
+PODROBNEE = re.compile(r"(?:да|давай|ага|конечно|расскажи|расскажите|подробнее|еще|дальше|продолжай)"
+                       r"(?:\s+(?:да|давай|расскажи|расскажите|подробнее|еще|дальше|пожалуйста|конечно))*")
 # «в субботу», «во вторник» — день недели считает программа (GigaChat в этом ошибается)
 DEN_NEDELI = re.compile(r"\b(?:в|во|на)\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)\b")
 NOMER_DNYA = {"понедельник": 0, "вторник": 1, "среду": 2, "четверг": 3, "пятницу": 4, "субботу": 5,
@@ -173,6 +178,7 @@ class Spravki:
             self.gorod = Gorod(fajl_goroda, self.vikipediya)
         else:
             self.gorod = Gorod(fajl_goroda, self.vikipediya, poyas)
+        self._dalshe: list[str] = []  # непрочитанные предложения справки — на «расскажи подробнее»
 
     # ---------- готовые фразы ----------
 
@@ -201,6 +207,19 @@ class Spravki:
         zhurnal.info("Справка: погода")
         return tekst
 
+    def skazat_pro_vyhodnye(self) -> str:
+        """Погода на ближайшие субботу и воскресенье (если сегодня воскресенье — только сегодня)."""
+        from datetime import date
+
+        segodnya = date.today().weekday()
+        dni = [(5 - segodnya) % 7, (6 - segodnya) % 7]
+        if segodnya == 6:
+            dni = [0]
+        chasti = [self.skazat_pogodu(cherez) for cherez in dni]
+        if "в городе" not in chasti[0]:
+            return chasti[0]  # нет связи или неизвестен город — одна спокойная фраза
+        return " ".join(chasti)
+
     def skazat_kurs(self, kody: list[str]) -> str:
         kody = [str(k).upper().strip() for k in (kody or []) if str(k).strip()][:5]
         try:
@@ -223,15 +242,33 @@ class Spravki:
         """Читаем начало статьи почти дословно: GigaChat не пересказывает — не исказит и не потратит токены.
         None — в Википедии ничего не нашлось."""
         najdeno = self.vikipediya.spravka(zapros)
-        tekst = dlya_chteniya(najdeno["tekst"]) if najdeno else ""
-        zhurnal.info("Справка: Википедия, %s", "нашёл" if tekst else "не нашёл")
-        return FRAZY_SPRAVOK["vikipediya"].format(tekst=tekst) if tekst else None
+        predlozheniya = predlozheniya_dlya_chteniya(najdeno["tekst"]) if najdeno else []
+        zhurnal.info("Справка: Википедия, %s", "нашёл" if predlozheniya else "не нашёл")
+        if not predlozheniya:
+            return None
+        # Сначала только первое предложение: длинную справку вслух слушать тяжело
+        self._dalshe = predlozheniya[1:]
+        return FRAZY_SPRAVOK["vikipediya"].format(tekst=predlozheniya[0]) + self._eshche()
+
+    def _eshche(self) -> str:
+        return FRAZY_SPRAVOK["podrobnee"] if self._dalshe else ""
+
+    def prochitat_dalshe(self) -> str:
+        """Ещё два-три предложения справки (до 400 букв)."""
+        kusok = []
+        while self._dalshe and (not kusok or len(" ".join(kusok + [self._dalshe[0]])) <= MAKS_VSLUH):
+            kusok.append(self._dalshe.pop(0))
+        return " ".join(kusok) + self._eshche()
 
     # ---------- быстрые ответы ----------
 
     def bystryj_otvet(self, vopros: str) -> str | None:
         """Ответ без GigaChat на простой вопрос. None — вопрос не простой, пусть решает GigaChat."""
         t = normalizovat(vopros)
+        dalshe, self._dalshe = self._dalshe, []  # «подробнее» понимаем только сразу после справки
+        if dalshe and PODROBNEE.fullmatch(t):
+            self._dalshe = dalshe
+            return self.prochitat_dalshe()
         if not t or len(t.split()) > 10 or any(slovo in t for slovo in PRO_FAJLY):
             return None
         try:
@@ -245,6 +282,10 @@ class Spravki:
             if POGODA.search(t) or ZONT.search(t):
                 if POGODA_SLOZHNO.search(t):
                     return None
+                if VYHODNYE.search(t):
+                    if POGODA_V_GORODE.search(VYHODNYE.sub("", t)):
+                        return None  # выходные в другом городе — пусть решает GigaChat
+                    return self.skazat_pro_vyhodnye()
                 cherez, t = kakoj_den(t)
                 zont = bool(ZONT.search(t))
                 m = POGODA_V_GORODE.search(t)

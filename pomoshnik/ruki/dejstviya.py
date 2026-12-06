@@ -234,7 +234,8 @@ class Ruki:
                 return n.put, None
         nahodki = najti(fajl, self.korni)
         if not nahodki:
-            return None, {"status": "ne_najdeno", "soobshenie": f"Не нашёл «{fajl}» в разрешённых папках"}
+            return None, {"status": "ne_najdeno", "soobshenie": f"Не нашёл «{fajl}» в разрешённых папках. "
+                          "Не говори, что файл удалён или пропал: спроси, как он называется или куда его сохраняли."}
         tochnye = [n for n in nahodki if n.nazvanie.casefold() == fajl.casefold()]
         if len(tochnye) == 1:
             return tochnye[0].put, None
@@ -283,7 +284,8 @@ class Ruki:
         nahodki = najti(opisanie, self.korni)
         self.poslednie = nahodki
         if not nahodki:
-            return {"status": "ne_najdeno", "soobshenie": "Ничего похожего не нашёл в разрешённых папках"}
+            return {"status": "ne_najdeno", "soobshenie": "Ничего похожего не нашёл в разрешённых папках. "
+                          "Не говори, что файл удалён или пропал: спроси, как он называется или куда его сохраняли."}
         return {"status": "gotovo" if len(nahodki) == 1 else "neskolko", "najdeno": self._varianty(nahodki)}
 
     def _otkryt_fajl(self, a, podtverdit, skazat):

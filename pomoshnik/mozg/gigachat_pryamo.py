@@ -100,7 +100,9 @@ class PodklyuchenieGigaChat:
             rezultat.tokeny = {
                 "zapros": otvet.usage.prompt_tokens,
                 "otvet": otvet.usage.completion_tokens,
-                "vsego": otvet.usage.total_tokens,   # по документации: уже без токенов из кэша
+                # По документации кэш не оплачивается и уже вычтен, но замер 7.12.2026 показал,
+                # что total_tokens = запрос + ответ (кэш не вычтен). Поэтому пишем в журнал оба числа.
+                "vsego": otvet.usage.total_tokens,
                 "iz_kesha": otvet.usage.precached_prompt_tokens or 0,
             }
         return rezultat

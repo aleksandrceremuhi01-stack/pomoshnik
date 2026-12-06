@@ -179,8 +179,9 @@ class Mozg:
             if vsego["vsego"]:
                 # Пригодится, чтобы посчитать, сколько стоит один пользователь в месяц
                 zhurnal.info(
-                    "Токены GigaChat: запрос %s (из них из кэша %s), ответ %s, к оплате %s; действий: %s",
-                    vsego["zapros"], vsego["iz_kesha"], vsego["otvet"], vsego["vsego"], dejstvij,
+                    "Токены GigaChat: запрос %s (из них из кэша %s), ответ %s, всего %s, без кэша %s; действий: %s",
+                    vsego["zapros"], vsego["iz_kesha"], vsego["otvet"], vsego["vsego"],
+                    vsego["vsego"] - vsego["iz_kesha"], dejstvij,
                 )
             if itog in (FRAZY["oshibka"], FRAZY["net_svyazi"], FRAZY["klyuch"], FRAZY["zanyat"], FRAZY["zakonchilos"]):
                 return itog  # беду в историю разговора не записываем

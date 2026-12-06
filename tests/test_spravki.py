@@ -302,7 +302,7 @@ def test_bystrye_pogoda(spravki):
 
 
 @pytest.mark.parametrize("vopros", [
-    "какая погода на выходных", "какая погода в комнате", "какая погода в Абырвалге", "какая погода была вчера",
+    "какая погода через неделю", "какая погода в комнате", "какая погода в Абырвалге", "какая погода была вчера",
     "напиши письмо про погоду", "открой сайт погоды", "курс лечения", "сколько стоит хлеб",
     "расскажи о себе", "расскажи про погоду в мире", "как у тебя дела", "",
 ])
@@ -426,7 +426,7 @@ def test_mozg_prostoj_vopros_bez_gigachat(spravki):
 def test_mozg_pogoda_cherez_gigachat_odin_zapros(spravki):
     s, _, _ = spravki
     g = Gigachat(funkciya("uznat_pogodu", cherez_dnej=1))
-    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Будет ли холодно на выходных?")
+    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Какая погода будет через неделю?")
     assert otvet.startswith("Завтра в городе Бердск")
     assert len(g.prislano) == 1  # фраза готова — второй запрос к GigaChat не нужен
     vopros = g.prislano[0][0][-1]["content"]
@@ -456,8 +456,7 @@ def test_dlya_chteniya():
     tekst = ("Байкал (бур. Байгал далай) — озеро тектонического происхождения. Самое глубокое озеро. "
              "Юрий Гагарин (9 марта 1934 — 27 марта 1968) — лётчик. Ещё одно длинное предложение, которое " + "и " * 200)
     vsluh = dlya_chteniya(tekst)
-    assert vsluh.startswith("Байкал — озеро тектонического происхождения. Самое глубокое озеро.")
-    assert "(9 марта 1934 — 27 марта 1968)" in vsluh and "бур." not in vsluh and len(vsluh) <= 400
+    assert vsluh == "Байкал — озеро тектонического происхождения. Самое глубокое озеро. Юрий Гагарин — лётчик."
     assert dlya_chteniya("Первое. Обрезанное на середи...") == "Первое."
 
 
@@ -504,10 +503,11 @@ def test_bystrye_zont(spravki):
 
 def test_dlya_chteniya_skobki_i_znachki():
     from pomoshnik.spravki.vikipediya import dlya_chteniya
-    assert dlya_chteniya("Суворов (13 [24] ноября 1729, Москва) — полководец.") == \
-        "Суворов (13 ноября 1729, Москва) — полководец."
+    assert dlya_chteniya("Суворов (13 [24] ноября 1729 (или 1730), Москва) — полководец.") == "Суворов — полководец."
     assert dlya_chteniya("Площадь 31 722 км². Глубина 1642 м.") == \
-        "Площадь 31 722 квадратных километров. Глубина 1642 м."
+        "Площадь 31 722 квадратных километра. Глубина 1642 м."
+    assert dlya_chteniya("Это 1 км², 25 км², 2,5 км² и 11 %.") == \
+        "Это 1 квадратный километр, 25 квадратных километров, 2,5 квадратных километра и 11 процентов."
 
 
 def test_funkcii_tolko_kogda_nuzhny():
@@ -539,3 +539,39 @@ def test_mozg_razgovor_bez_opisanij_funkcij(spravki):
     assert [f["name"] for f in g.prislano[1][1]] == ["najti_fajl"]  # только действия, без справок
     mozg.otvetit("а второе?")  # короткое продолжение — смотрим на прошлый вопрос
     assert g.prislano[2][1] is not None
+
+
+def test_vikipediya_snachala_odno_predlozhenie(spravki):
+    s, sajty, _ = spravki
+    dlinnyj = {"query": {"pages": [{"title": "Суворов", "index": 1, "extract":
+               "Суворов (1729—1800) — русский полководец. Генералиссимус. Кавалер всех орденов. "
+               "Автор книги «Наука побеждать». Не проиграл ни одного сражения."}]}}
+    staryj = sajty.__call__
+
+    def otvet(zapros):
+        if zapros.url.params.get("prop") == "extracts":
+            return httpx.Response(200, json=dlinnyj)
+        return staryj(zapros)
+
+    s.vikipediya.internet = internet(otvet)
+    pervoe = s.bystryj_otvet("Кто такой Суворов?")
+    assert pervoe == "В Википедии написано: Суворов — русский полководец. Рассказать подробнее?"
+    dalshe = s.bystryj_otvet("Да, расскажи")
+    assert dalshe.startswith("Генералиссимус. Кавалер всех орденов.")
+    while dalshe.endswith("Рассказать подробнее?"):
+        dalshe = s.bystryj_otvet("подробнее")
+    assert dalshe.endswith("Не проиграл ни одного сражения.")
+    assert s.bystryj_otvet("да") is None  # больше читать нечего — «да» уходит дальше как обычно
+    # «подробнее» понимаем только сразу после справки
+    s.bystryj_otvet("Кто такой Суворов?")
+    s.bystryj_otvet("который час")
+    assert s.bystryj_otvet("подробнее") is None
+
+
+def test_bystrye_vyhodnye(spravki):
+    from datetime import date
+    s, _, _ = spravki
+    otvet = s.bystryj_otvet("Будет ли холодно на выходных?")
+    assert otvet and otvet.count("в городе Бердск") == (1 if date.today().weekday() == 6 else 2)
+    assert "Послезавтра" not in otvet or date.today().weekday() == 3
+    assert s.bystryj_otvet("какая погода на выходных в Сочи") is None
