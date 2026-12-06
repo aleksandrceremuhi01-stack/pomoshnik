@@ -17,6 +17,8 @@ import logging
 zhurnal = logging.getLogger(__name__)
 
 NAZVANIE = "Windows"
+# Как назвать компьютер для GigaChat, чтобы советы были именно для него
+KOMPYUTER = "компьютер с Windows"
 
 # Код русского языка в Windows (шестнадцатеричный): 419
 KOD_RUSSKOGO = "419"

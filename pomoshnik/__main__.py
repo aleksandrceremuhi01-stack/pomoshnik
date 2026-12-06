@@ -54,7 +54,7 @@ def sozdat_mozg(n: Nastrojki, klyuch: str | None):
     except Exception as oshibka:
         zhurnal.error("Не удалось подготовить GigaChat: %s", type(oshibka).__name__)
         podklyuchenie = None
-    return Mozg(podklyuchenie, n.imya, n.soobshenij_v_istorii)
+    return Mozg(podklyuchenie, n.imya, n.soobshenij_v_istorii, kompyuter=sistema.tekushchaya().KOMPYUTER)
 
 
 def sprosit_mozg(n: Nastrojki, klyuch: str | None, vopros: str) -> None:

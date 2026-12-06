@@ -29,6 +29,10 @@ INSTRUKCIYA = (
     "на мошенников, и посоветуй положить трубку и позвонить родным."
 )
 
+# Дополнение к инструкции: на каком компьютере человек (решено с пользователем 6.12.2026),
+# иначе GigaChat советует наугад, например несуществующее приложение
+O_KOMPYUTERE = " У человека {kompyuter}: советы давай именно для него."
+
 # Что сказать человеку при разных бедах — спокойно и без технических слов
 FRAZY = {
     "net_klyucha": "Я пока не подключён к GigaChat. Попросите родных добавить ключ.",
@@ -64,9 +68,11 @@ def ochistit_dlya_rechi(tekst: str) -> str:
 class Mozg:
     """Задаёт вопросы GigaChat и возвращает ответ, который можно сразу сказать вслух."""
 
-    def __init__(self, podklyuchenie, imya: str, soobshenij_v_istorii: int = 6):
+    def __init__(self, podklyuchenie, imya: str, soobshenij_v_istorii: int = 6, kompyuter: str = ""):
         self.podklyuchenie = podklyuchenie  # None, если ключа нет
         self.instrukciya = INSTRUKCIYA.format(imya=imya)
+        if kompyuter:
+            self.instrukciya += O_KOMPYUTERE.format(kompyuter=kompyuter)
         self.soobshenij_v_istorii = soobshenij_v_istorii
         self.istoriya: list[dict] = []
         # Бесплатный режим разрешает только один запрос за раз: замок не пускает второй

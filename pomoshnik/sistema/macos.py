@@ -19,6 +19,8 @@ import subprocess
 zhurnal = logging.getLogger(__name__)
 
 NAZVANIE = "macOS"
+# Как назвать компьютер для GigaChat, чтобы советы были именно для него
+KOMPYUTER = "компьютер Mac"
 
 PROGRAMMA_SAY = "/usr/bin/say"  # встроенная в macOS «говорилка»
 OBYCHNAYA_SKOROST = 175          # слов в минуту при скорости 1.0

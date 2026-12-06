@@ -242,3 +242,20 @@ def test_sertifikat_mincifry_na_meste():
     telo = tekst.split("-----BEGIN CERTIFICATE-----")[1].split("-----END CERTIFICATE-----")[0]
     otpechatok = hashlib.sha256(base64.b64decode("".join(telo.split()))).hexdigest().upper()
     assert otpechatok == "D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31"
+
+
+def test_gigachat_znaet_kakoj_kompyuter():
+    p = PoddelnoePodklyuchenie()
+    Mozg(p, "Добрыня", kompyuter="компьютер Mac").otvetit("как позвонить внуку")
+    assert "У человека компьютер Mac" in p.prislano[0][0]["content"]
+    p2 = PoddelnoePodklyuchenie()
+    Mozg(p2, "Добрыня").otvetit("привет")
+    assert "У человека" not in p2.prislano[0][0]["content"]
+
+
+def test_u_kazhdoj_sistemy_est_nazvanie_kompyutera():
+    from pomoshnik.sistema import drugaya, macos, windows
+
+    assert windows.KOMPYUTER == "компьютер с Windows"
+    assert macos.KOMPYUTER == "компьютер Mac"
+    assert drugaya.KOMPYUTER == ""

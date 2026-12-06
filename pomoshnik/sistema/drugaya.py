@@ -4,6 +4,7 @@
 """
 
 NAZVANIE = "неподдерживаемая система"
+KOMPYUTER = ""  # неизвестно — ничего не говорим GigaChat
 
 
 class NetRusskogoGolosa(Exception):
