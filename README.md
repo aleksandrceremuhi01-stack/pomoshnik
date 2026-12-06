@@ -13,7 +13,7 @@
 | `pomoshnik/mozg/` | Мозг: общение с GigaChat |
 | `pomoshnik/ruki/` | Руки: безопасные действия на компьютере |
 | `pomoshnik/okno/` | Окно: экран с большими кнопками |
-| `pomoshnik/sistema/` | Всё, что зависит от Windows |
+| `pomoshnik/sistema/` | Всё, что зависит от системы: `windows.py` — Windows, `macos.py` — Mac |
 | `pomoshnik/nastrojki.py` | Чтение настроек |
 | `pomoshnik/zhurnal.py` | Журнал ошибок и действий |
 | `config/settings.toml` | Настройки (имя, голос, шрифт, модель и т. д.) |

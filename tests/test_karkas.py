@@ -23,7 +23,10 @@ from pomoshnik.zhurnal import nastroit_zhurnal
 
 def test_vse_moduli_zagruzhayutsya():
     """Все части программы на месте и загружаются без ошибок."""
-    for imya in ("ushi", "golos", "mozg", "ruki", "okno", "sistema", "nastrojki", "zhurnal"):
+    for imya in (
+        "ushi", "golos", "mozg", "ruki", "okno", "nastrojki", "zhurnal",
+        "sistema", "sistema.windows", "sistema.macos", "sistema.drugaya",
+    ):
         importlib.import_module(f"pomoshnik.{imya}")
 
 
@@ -111,3 +114,23 @@ def test_programma_zapuskaetsya():
     )
     assert rez.returncode == 0, rez.stderr
     assert "Заготовка проекта работает" in rez.stdout
+
+
+def test_sistema_opredelyaetsya():
+    """Программа понимает, на какой системе работает, и берёт нужный файл."""
+    from pomoshnik import sistema
+
+    imya = sistema.kakaya_sistema()
+    assert imya in ("windows", "macos", "drugaya")
+    ozhidaemoe = {"windows": "Windows", "macos": "macOS", "drugaya": "неподдерживаемая система"}
+    assert sistema.tekushchaya().NAZVANIE == ozhidaemoe[imya]
+
+
+def test_sistema_vybiraet_pravilnyj_fajl(monkeypatch):
+    """Для Windows берётся файл windows.py, для Mac — macos.py."""
+    from pomoshnik import sistema
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert sistema.tekushchaya().NAZVANIE == "Windows"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert sistema.tekushchaya().NAZVANIE == "macOS"
