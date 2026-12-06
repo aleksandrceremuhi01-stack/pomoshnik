@@ -5,6 +5,7 @@
 
 import importlib
 import logging
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -87,8 +88,12 @@ def test_klyuch_ne_popadaet_v_zhurnal(tmp_path):
     klyuch = "SUPER-SECRET-KEY-12345"
     fajl = nastroit_zhurnal(sekrety=[klyuch], papka=tmp_path)
     logging.getLogger("test").warning("пробуем записать ключ %s", klyuch)
-    for h in logging.getLogger().handlers:
+    # Закрываем файл журнала, иначе Windows не даст его прочитать и удалить
+    kornevoj = logging.getLogger()
+    for h in list(kornevoj.handlers):
         h.flush()
+        kornevoj.removeHandler(h)
+        h.close()
     tekst = fajl.read_text(encoding="utf-8")
     assert "пробуем записать ключ" in tekst
     assert klyuch not in tekst
@@ -96,9 +101,13 @@ def test_klyuch_ne_popadaet_v_zhurnal(tmp_path):
 
 def test_programma_zapuskaetsya():
     """Программа запускается и пишет, что заготовка работает."""
+    # На Windows русский текст через «трубу» по умолчанию идёт в другой кодировке,
+    # поэтому просим программу писать в UTF-8
+    okruzhenie = dict(os.environ, PYTHONIOENCODING="utf-8")
     rez = subprocess.run(
         [sys.executable, "-m", "pomoshnik"],
         cwd=PAPKA_PROEKTA, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        env=okruzhenie,
     )
     assert rez.returncode == 0, rez.stderr
     assert "Заготовка проекта работает" in rez.stdout
