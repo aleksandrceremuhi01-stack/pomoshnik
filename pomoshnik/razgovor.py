@@ -4,8 +4,8 @@
 показывает их на экране и отвечает голосом.
 Пока помощник говорит, он не слушает: иначе он услышит сам себя.
 
-Сейчас (шаг 2, часть «голос») помощник просто повторяет услышанное.
-Потом здесь появится «мозг» (GigaChat).
+Если есть «мозг» (GigaChat), фраза уходит ему, а ответ показывается и звучит вслух.
+Без мозга (например, в проверках) помощник просто повторяет услышанное.
 """
 
 import logging
@@ -20,6 +20,7 @@ SOOBSHCHENIYA = {
     "net_mikrofona": "Не нашёл микрофон. Подключите микрофон и запустите программу ещё раз.",
     "zhdu": "Жду. Позовите меня: «{}»",
     "slushayu": "Слушаю",
+    "dumayu": "Думаю",
     "otvechayu": "Отвечаю",
     "ne_rasslyshal": "Не расслышал. Скажите ещё раз, пожалуйста.",
     "oshibka": "Что-то пошло не так. Закройте программу и запустите её ещё раз.",
@@ -35,7 +36,8 @@ class Razgovor:
     mikrofon — микрофон (ochistit: выбросить накопившийся звук) или None
     """
 
-    def __init__(self, okno, golos, ushi, mikrofon, imya: str, pauza_posle_rechi: float = 0.4):
+    def __init__(self, okno, golos, ushi, mikrofon, imya: str, pauza_posle_rechi: float = 0.4,
+                 mozg=None):
         self.okno = okno
         self.golos = golos
         self.ushi = ushi
@@ -44,6 +46,7 @@ class Razgovor:
         self.poslednij_otvet = ""  # пригодится для кнопки «Повторить» на шаге 4
         # Сколько подождать после своей речи: эхо в комнате доходит до микрофона с опозданием
         self.pauza_posle_rechi = pauza_posle_rechi
+        self.mozg = mozg  # отвечает на вопросы (otvetit); None — просто повторять
 
     def zhdu(self) -> None:
         self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["zhdu"].format(self.imya))
@@ -56,7 +59,13 @@ class Razgovor:
         elif sobytie.vid == "fraza":
             tekst = sobytie.tekst[:1].upper() + sobytie.tekst[1:]
             self.okno.pokazat_tekst(tekst)
-            self.otvetit(f"Вы сказали: {sobytie.tekst}")
+            if self.mozg is None:
+                self.otvetit(f"Вы сказали: {sobytie.tekst}")
+                return
+            self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["dumayu"])
+            otvet = self.mozg.otvetit(tekst)  # никогда не падает, при беде — спокойная фраза
+            self.okno.pokazat_tekst(otvet)
+            self.otvetit(otvet)
         elif sobytie.vid == "ne_rasslyshal":
             self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["ne_rasslyshal"])
             self.skazat(SOOBSHCHENIYA["ne_rasslyshal"])
