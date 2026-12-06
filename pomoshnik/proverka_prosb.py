@@ -6,7 +6,7 @@
 Тратит примерно 50 тысяч токенов из бесплатного запаса (20 запросов).
 """
 
-from pomoshnik.mozg import INSTRUKCIYA, O_KOMPYUTERE, OshibkaMozga
+from pomoshnik.mozg import INSTRUKCIYA, O_DEJSTVIYAH, O_KOMPYUTERE, OshibkaMozga
 from pomoshnik.ruki.dejstviya import FUNKCII
 
 TEKST = "текст"  # «без действия»: GigaChat просто отвечает словами
@@ -39,7 +39,8 @@ PROSBY = [
 
 def proverit(podklyuchenie, imya: str, kompyuter: str = "", pechat=print) -> tuple[int, int]:
     """Отправляет 20 просьб и печатает, что выбрал GigaChat. Возвращает (верно, всего)."""
-    instrukciya = INSTRUKCIYA.format(imya=imya) + (O_KOMPYUTERE.format(kompyuter=kompyuter) if kompyuter else "")
+    instrukciya = (INSTRUKCIYA.format(imya=imya) + (O_KOMPYUTERE.format(kompyuter=kompyuter) if kompyuter else "")
+                   + O_DEJSTVIYAH)
     verno = 0
     tokenov = 0
     for nomer, (prosba, ozhidaem) in enumerate(PROSBY, 1):

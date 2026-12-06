@@ -35,6 +35,11 @@ INSTRUKCIYA = (
 # иначе GigaChat советует наугад, например несуществующее приложение
 O_KOMPYUTERE = " У человека {kompyuter}: советы давай именно для него."
 
+# Дополнение к инструкции (шаг 3): удалять программа не умеет вообще, пусть GigaChat так и говорит,
+# а не уточняет, «какие фотографии удалить»
+O_DEJSTVIYAH = (" Удалять, перемещать и переименовывать файлы ты не умеешь: если просят, спокойно скажи об этом"
+                " и посоветуй попросить родных.")
+
 # Что сказать человеку при разных бедах — спокойно и без технических слов
 FRAZY = {
     "net_klyucha": "Я пока не подключён к GigaChat. Попросите родных добавить ключ.",
@@ -92,6 +97,8 @@ class Mozg:
         self.instrukciya = INSTRUKCIYA.format(imya=imya)
         if kompyuter:
             self.instrukciya += O_KOMPYUTERE.format(kompyuter=kompyuter)
+        if ruki is not None:
+            self.instrukciya += O_DEJSTVIYAH
         self.soobshenij_v_istorii = soobshenij_v_istorii
         self.istoriya: list[dict] = []
         self.ruki = ruki
@@ -133,8 +140,9 @@ class Mozg:
                     imya = otvet.funkciya.get("name", "")
                     argumenty = otvet.funkciya.get("arguments") or {}
                     rezultat = self.ruki.vypolnit(imya, argumenty, podtverdit, skazat)
-                    if rezultat.get("status") in ("otmeneno", "otkaz"):
-                        # Человек сказал «нет» или просьба про пароли/карты: отвечает сама программа
+                    if rezultat.get("status") in ("otmeneno", "otkaz") or rezultat.get("zavershit"):
+                        # Человек сказал «нет», просьба про пароли/карты или документ уже прочитан:
+                        # отвечает сама программа
                         itog = rezultat["skazat"]
                         break
                     soobshcheniya.append({

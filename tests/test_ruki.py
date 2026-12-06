@@ -405,7 +405,7 @@ def test_prochitat_vsluh_i_pereskazat(komp):
     ruki, *_ = komp
     skazano = []
     otvet = ruki.vypolnit("prochitat_dokument", {"fajl": "письмо внуку", "kak": "vsluh"}, skazat=skazano.append)
-    assert otvet["status"] == "gotovo" and "tekst" not in otvet  # текст не уходит в GigaChat
+    assert otvet == {"status": "gotovo", "zavershit": True, "skazat": "Это всё."}  # текст не уходит в GigaChat
     assert skazano == ["Дорогой Саша!\nМолоко купила.\nЖду в гости."]
     otvet = ruki.vypolnit("prochitat_dokument", {"fajl": "письмо внуку", "kak": "pereskazat"})
     assert otvet["tekst"].startswith("Дорогой Саша!")
@@ -621,3 +621,19 @@ def test_proverka_20_prosb_schitaet_verno():
     verno, vsego = proverit(g, "Добрыня", pechat=vyvod.append)
     assert vsego == 20 and verno == 1 + 4  # первая верна + 4 просьбы, где верен ответ словами
     assert all(f is FUNKCII for _, f in g.prislano)
+
+
+def test_posle_chteniya_vsluh_gigachat_ne_nuzhen(komp):
+    ruki, *_ = komp
+    g = Gigachat(dejstvie("prochitat_dokument", fajl="рецепт пирога", kak="vsluh"))
+    skazano = []
+    otvet = Mozg(g, "Добрыня", ruki=ruki).otvetit("прочитай рецепт", skazat=skazano.append)
+    assert otvet == "Это всё." and len(g.prislano) == 1
+    assert skazano[0].startswith("Мука")
+
+
+def test_gigachat_znaet_chto_udalyat_nelzya(komp):
+    ruki, *_ = komp
+    g = Gigachat("Удалять я не умею.")
+    Mozg(g, "Добрыня", ruki=ruki).otvetit("удали фото")
+    assert "Удалять, перемещать и переименовывать файлы ты не умеешь" in g.prislano[0][0][0]["content"]

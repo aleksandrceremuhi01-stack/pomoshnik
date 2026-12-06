@@ -37,6 +37,8 @@ MAKS_NAZVANIE = 80
 
 FRAZY_RUK = {
     "otmeneno": "Хорошо, ничего не делаю.",
+    "prochital": "Это всё.",
+    "prochital_nachalo": "Я прочитал начало, документ очень длинный.",
     "sekrety": "Я не записываю и не ищу пароли, коды и данные карт. Если нужно, попросите помочь родных.",
 }
 
@@ -60,7 +62,8 @@ FUNKCII = [
     {
         "name": "najti_fajl",
         "description": "Найти файл или папку на компьютере по описанию: по названию и по тексту внутри. "
-                       "Вызывай, когда человек спрашивает, где файл, или точное название неизвестно.",
+                       "Вызывай, когда человек спрашивает, где файл, или точное название неизвестно. "
+                       "В ответе назови человеку название, где лежит и когда изменён.",
         "parameters": {"type": "object", "properties": {
             "opisanie": {"type": "string", "description": "Слова из названия или содержания, например «письмо внуку»"}},
             "required": ["opisanie"]},
@@ -73,7 +76,8 @@ FUNKCII = [
     },
     {
         "name": "otkryt_fajl",
-        "description": "Открыть файл или папку обычной программой: документ в Word, фото в просмотре, папку в окне.",
+        "description": "Открыть файл или папку обычной программой: документ в Word, фото в просмотре, папку в окне. "
+                       "Только открыть: чтобы дописать или исправить текст, используй izmenit_dokument.",
         "parameters": {"type": "object", "properties": {"fajl": FAJL}, "required": ["fajl"]},
         "few_shot_examples": [
             {"request": "Открой письмо внуку", "params": {"fajl": "письмо внуку"}},
@@ -97,23 +101,28 @@ FUNKCII = [
     },
     {
         "name": "sozdat_dokument",
-        "description": "Создать новый документ в папке Документы. Разрешение у человека программа спросит сама.",
+        "description": "Создать новый документ в папке Документы: письмо, заметку, список, запись, чтобы не забыть. "
+                       "Разрешение у человека программа спросит сама.",
         "parameters": {"type": "object", "properties": {
             "nazvanie": {"type": "string", "description": "Короткое название документа"},
-            "tekst": {"type": "string", "description": "Текст документа, аккуратно, с заглавными буквами и знаками препинания"},
-            "format": {"type": "string", "enum": ["docx", "txt"], "description": "docx — документ Word (обычно), txt — простой текст"}},
+            "tekst": {"type": "string", "description": "Текст документа со слов человека, аккуратно, с заглавными буквами и знаками "
+                      "препинания. Не придумывай обращение, подпись и то, чего человек не говорил"},
+            "format": {"type": "string", "enum": ["docx", "txt"], "description": "docx — документ Word, всегда по умолчанию; "
+                       "txt — только если человек сам попросил простой текст"}},
             "required": ["nazvanie", "tekst"]},
         "few_shot_examples": [
             {"request": "Запиши список покупок: хлеб, молоко и яйца",
              "params": {"nazvanie": "Список покупок", "tekst": "Хлеб\nМолоко\nЯйца", "format": "docx"}},
             {"request": "Напиши письмо внуку Саше, что я соскучилась и жду в гости",
-             "params": {"nazvanie": "Письмо Саше", "tekst": "Дорогой Саша!\nЯ очень соскучилась. Жду тебя в гости.", "format": "docx"}},
+             "params": {"nazvanie": "Письмо Саше", "tekst": "Саша, я очень соскучилась. Жду тебя в гости.", "format": "docx"}},
+            {"request": "Запиши, чтобы не забыть: в среду позвонить сестре",
+             "params": {"nazvanie": "Напоминание", "tekst": "В среду позвонить сестре.", "format": "docx"}},
         ],
         "return_parameters": _otvet(),
     },
     {
         "name": "izmenit_dokument",
-        "description": "Изменить документ .docx или .txt: заменить слова (zamenit_chto на zamenit_na) или дописать текст в конец (dopisat). "
+        "description": "Изменить документ .docx или .txt: заменить слова (zamenit_chto на zamenit_na) или дописать, добавить текст в конец (dopisat). "
                        "Копию и разрешение программа сделает сама.",
         "parameters": {"type": "object", "properties": {
             "fajl": FAJL,
@@ -282,8 +291,10 @@ class Ruki:
         if a.get("kak") == "pereskazat":
             return {"status": "gotovo", "tekst": tekst[:MAKS_DLYA_PERESKAZA]}
         skazat(tekst[:MAKS_VSLUH])
+        # Документ уже прозвучал: отвечаем сами, без лишнего запроса к GigaChat
         celikom = len(tekst) <= MAKS_VSLUH
-        return {"status": "gotovo", "soobshenie": "Документ прочитан вслух" + ("" if celikom else ", только начало: он очень длинный")}
+        return {"status": "gotovo", "zavershit": True,
+                "skazat": FRAZY_RUK["prochital"] if celikom else FRAZY_RUK["prochital_nachalo"]}
 
     def _sozdat_dokument(self, a, podtverdit, skazat):
         nazvanie = chistoe_nazvanie(str(a.get("nazvanie", "")))
