@@ -229,3 +229,16 @@ def test_plohoj_klyuch_ne_sohranyaetsya(tmp_path, plohoj):
     fajl = tmp_path / "secrets.toml"
     assert not glavnaya.sohranit_klyuch(plohoj, fajl)
     assert not fajl.exists()
+
+
+def test_sertifikat_mincifry_na_meste():
+    # Без него GigaChat не пустит; проверяем, что лежит именно нужный корневой сертификат
+    import base64
+    import hashlib
+
+    from pomoshnik.mozg.gigachat_pryamo import FAJL_SERTIFIKATA
+
+    tekst = FAJL_SERTIFIKATA.read_text(encoding="ascii")
+    telo = tekst.split("-----BEGIN CERTIFICATE-----")[1].split("-----END CERTIFICATE-----")[0]
+    otpechatok = hashlib.sha256(base64.b64decode("".join(telo.split()))).hexdigest().upper()
+    assert otpechatok == "D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31"
