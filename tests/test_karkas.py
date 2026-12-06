@@ -108,7 +108,7 @@ def test_programma_zapuskaetsya():
     # поэтому просим программу писать в UTF-8
     okruzhenie = dict(os.environ, PYTHONIOENCODING="utf-8")
     rez = subprocess.run(
-        [sys.executable, "-m", "pomoshnik"],
+        [sys.executable, "-m", "pomoshnik", "--info"],
         cwd=PAPKA_PROEKTA, capture_output=True, text=True, encoding="utf-8", timeout=60,
         env=okruzhenie,
     )
