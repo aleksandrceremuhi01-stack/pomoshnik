@@ -145,6 +145,12 @@ Mac и телефон — только когда всё готово на Windo
   • Silero TTS — некоммерческая лицензия CC BY-NC-SA, коммерческая платная. MMS (vits-mms-rus) — CC BY-NC.
   Образцы Piper лежат в общей папке проекта Claude: pomoshnik/golosa/*.mp3.
 - Модель GigaChat: GigaChat-2 (по ТЗ, для начала)
+- GigaChat, проверено по документации 6.12.2026 (developers.sber.ru; из облака сайт закрыт, читать через браузер на Mac):
+  • Freemium для физлиц есть (страница тарифов обновлена 2.12.2026): 250 млн токенов Lite (GigaChat / GigaChat-2), 40 млн Pro, 25 млн Max, 50 млн Ultra (GigaChat-3-Ultra), на 12 месяцев, генерация в одном потоке. Подключается каждому новому пользователю по умолчанию.
+  • Покупка новых пакетов после 1.11.2026 недоступна, платная работа — на cloud.ru.
+  • Адрес API теперь https://api.giga.chat/v1 (base_url в SDK). Токен: POST https://ngw.devices.sberbank.ru:9443/api/v2/oauth, scope=GIGACHAT_API_PERS, живёт 30 минут.
+  • Регистрация: https://developers.sber.ru/studio/workspaces/my-space/get/gigachat-api через Сбер ID → «Создать проект» → «GigaChat API» (раздел AI-модели) → название, принять соглашение. Ключ: проект → «Настройки API» → «Получить ключ» → сохранить Authorization Key (показывается один раз).
+  • Сертификат: корневой «Russian Trusted Root CA» (russian_trusted_root_ca_pem.crt) с https://www.gosuslugi.ru/crt; в SDK — ca_bundle_file=путь. Скачивать с проверкой, не через curl -k.
 
 - Версия Python для разработки: 3.13 (64-бит, обычный установщик с python.org). Программа требует 3.11 или новее (нужен модуль tomllib). На шаге 1 проверить, что библиотеки «ушей» работают на 3.13. Для продажи Python будет встроен в установщик.
 - Как пользователь получает код на Windows: пока скачивает ZIP с GitHub (Code → Download ZIP).
