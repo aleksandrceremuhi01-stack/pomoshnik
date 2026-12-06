@@ -16,6 +16,8 @@ import re
 import threading
 from dataclasses import dataclass, field
 
+from pomoshnik.spravki import vremya
+
 zhurnal = logging.getLogger(__name__)
 
 # Инструкция для GigaChat из ТЗ (раздел 7). {imya} подставляется из настроек.
@@ -92,7 +94,7 @@ class Mozg:
     """
 
     def __init__(self, podklyuchenie, imya: str, soobshenij_v_istorii: int = 6, kompyuter: str = "",
-                 ruki=None, maks_dejstvij: int = 5):
+                 ruki=None, maks_dejstvij: int = 5, spravki=None):
         self.podklyuchenie = podklyuchenie  # None, если ключа нет
         self.instrukciya = INSTRUKCIYA.format(imya=imya)
         if kompyuter:
@@ -102,6 +104,10 @@ class Mozg:
         self.soobshenij_v_istorii = soobshenij_v_istorii
         self.istoriya: list[dict] = []
         self.ruki = ruki
+        self.spravki = spravki  # погода, курсы, Википедия (pomoshnik/spravki)
+        # Все функции, которые может выбрать GigaChat: действия рук и справки
+        self.funkcii = (list(ruki.funkcii) if ruki is not None else []) + \
+                       (list(spravki.funkcii) if spravki is not None else [])
         self.maks_dejstvij = maks_dejstvij
         # Бесплатный режим разрешает только один запрос за раз: замок не пускает второй
         self.zamok = threading.Lock()
@@ -112,14 +118,23 @@ class Mozg:
         podtverdit(вопрос) -> bool — спросить у человека «да/нет» (для действий);
         skazat(текст) — сказать вслух сразу (например, прочитать документ).
         """
-        if self.podklyuchenie is None:
-            return FRAZY["net_klyucha"]
         with self.zamok:
-            soobshcheniya = [{"role": "system", "content": self.instrukciya}]
+            # Простые вопросы (время, погода, курс) — сразу, без GigaChat: ноль токенов
+            bystryj = self.spravki.bystryj_otvet(vopros) if self.spravki is not None else None
+            if bystryj:
+                zhurnal.info("Ответ без GigaChat")
+                self._zapomnit(vopros, bystryj)
+                return bystryj
+            if self.podklyuchenie is None:
+                return FRAZY["net_klyucha"]
+            instrukciya = self.instrukciya
+            if self.spravki is not None:
+                instrukciya += vremya.dlya_gigachat()  # какое сегодня число и время
+            soobshcheniya = [{"role": "system", "content": instrukciya}]
             if self.soobshenij_v_istorii > 0:
                 soobshcheniya += self.istoriya[-self.soobshenij_v_istorii:]
             soobshcheniya.append({"role": "user", "content": vopros})
-            funkcii = self.ruki.funkcii if self.ruki is not None else None
+            funkcii = self.funkcii or None
 
             vsego = {"zapros": 0, "otvet": 0, "vsego": 0}
             dejstvij = 0
@@ -130,7 +145,7 @@ class Mozg:
                     for k in vsego:
                         vsego[k] += (otvet.tokeny or {}).get(k) or 0
 
-                    if not (otvet.funkciya and self.ruki is not None):
+                    if not (otvet.funkciya and self._kto_delaet(otvet.funkciya.get("name", ""))):
                         itog = ochistit_dlya_rechi(otvet.tekst or "") or FRAZY["pusto"]
                         break
                     if dejstvij >= self.maks_dejstvij:
@@ -139,7 +154,7 @@ class Mozg:
                     dejstvij += 1
                     imya = otvet.funkciya.get("name", "")
                     argumenty = otvet.funkciya.get("arguments") or {}
-                    rezultat = self.ruki.vypolnit(imya, argumenty, podtverdit, skazat)
+                    rezultat = self._kto_delaet(imya).vypolnit(imya, argumenty, podtverdit, skazat)
                     if rezultat.get("status") in ("otmeneno", "otkaz") or rezultat.get("zavershit"):
                         # Человек сказал «нет», просьба про пароли/карты или документ уже прочитан:
                         # отвечает сама программа
@@ -169,13 +184,25 @@ class Mozg:
                 )
             if itog in (FRAZY["oshibka"], FRAZY["net_svyazi"], FRAZY["klyuch"], FRAZY["zanyat"], FRAZY["zakonchilos"]):
                 return itog  # беду в историю разговора не записываем
-            self.istoriya += [
-                {"role": "user", "content": vopros},
-                {"role": "assistant", "content": itog},
-            ]
-            # Храним не больше, чем нужно отправлять
-            self.istoriya = self.istoriya[-self.soobshenij_v_istorii:] if self.soobshenij_v_istorii else []
+            self._zapomnit(vopros, itog)
             return itog
+
+    def _kto_delaet(self, imya: str):
+        """Кто выполняет функцию: справки или руки. None — такой функции нет."""
+        if self.spravki is not None and imya in self.spravki.nazvaniya:
+            return self.spravki
+        if self.ruki is not None:
+            return self.ruki  # неизвестное название руки сами вежливо отклонят
+        return None
+
+    def _zapomnit(self, vopros: str, otvet: str) -> None:
+        """Запоминает вопрос и ответ, чтобы GigaChat понимал продолжение («а завтра?»)."""
+        self.istoriya += [
+            {"role": "user", "content": vopros},
+            {"role": "assistant", "content": otvet},
+        ]
+        # Храним не больше, чем нужно отправлять
+        self.istoriya = self.istoriya[-self.soobshenij_v_istorii:] if self.soobshenij_v_istorii else []
 
 
 def sozdat_podklyuchenie(nastrojki, klyuch: str | None):

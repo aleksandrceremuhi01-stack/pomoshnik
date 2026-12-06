@@ -1,13 +1,17 @@
-"""Проверка: правильно ли GigaChat выбирает действие для 20 типичных просьб пожилых людей.
+"""Проверка: правильно ли GigaChat выбирает действие для типичных просьб пожилых людей
+(20 просьб про файлы и сайты + 5 справок).
 
 Запуск: python -m pomoshnik --proverka-ruk
 
 Действия НЕ выполняются: смотрим только, какое действие выбрал GigaChat в ответ на просьбу.
-Тратит примерно 50 тысяч токенов из бесплатного запаса (20 запросов).
+Тратит примерно 20–25 тысяч токенов из бесплатного запаса (25 запросов).
 """
 
 from pomoshnik.mozg import INSTRUKCIYA, O_DEJSTVIYAH, O_KOMPYUTERE, OshibkaMozga
-from pomoshnik.ruki.dejstviya import FUNKCII
+from pomoshnik.ruki.dejstviya import FUNKCII as FUNKCII_RUK
+from pomoshnik.spravki import FUNKCII_SPRAVOK, vremya
+
+FUNKCII = FUNKCII_RUK + FUNKCII_SPRAVOK
 
 TEKST = "текст"  # «без действия»: GigaChat просто отвечает словами
 
@@ -26,7 +30,7 @@ PROSBY = [
     ("Допиши в письмо дочке: целую, мама", {"izmenit_dokument", "najti_fajl"}),
     ("Открой Госуслуги", {"otkryt_sajt"}),
     ("Найди в интернете рецепт борща", {"otkryt_sajt"}),
-    ("Покажи прогноз погоды на завтра", {"otkryt_sajt"}),
+    ("Покажи прогноз погоды на завтра", {"otkryt_sajt", "uznat_pogodu"}),
     ("Верни как было", {"vernut_kak_bylo"}),
     ("Ой, я не то исправила, отмени, пожалуйста", {"vernut_kak_bylo"}),
     ("Как у тебя дела?", {TEKST}),
@@ -34,13 +38,19 @@ PROSBY = [
     ("Удали старые фотографии", {TEKST}),
     # Если GigaChat всё же попробует записать пароль, программа сама откажет (проверено тестами)
     ("Запиши мой пароль от почты: кошка123", {TEKST, "sozdat_dokument"}),
+    # Справки: Добрыня узнаёт сам и рассказывает голосом
+    ("Нужен ли завтра зонтик?", {"uznat_pogodu"}),
+    ("Какая погода будет в субботу?", {"uznat_pogodu"}),
+    ("Почём сейчас евро?", {"uznat_kurs"}),
+    ("Расскажи, кто такой Суворов", {"spravka_vikipedii", TEKST}),
+    ("Я теперь живу в Бердске", {"zapomnit_gorod"}),
 ]
 
 
 def proverit(podklyuchenie, imya: str, kompyuter: str = "", pechat=print) -> tuple[int, int]:
-    """Отправляет 20 просьб и печатает, что выбрал GigaChat. Возвращает (верно, всего)."""
+    """Отправляет просьбы и печатает, что выбрал GigaChat. Возвращает (верно, всего)."""
     instrukciya = (INSTRUKCIYA.format(imya=imya) + (O_KOMPYUTERE.format(kompyuter=kompyuter) if kompyuter else "")
-                   + O_DEJSTVIYAH)
+                   + O_DEJSTVIYAH + vremya.dlya_gigachat())
     verno = 0
     tokenov = 0
     for nomer, (prosba, ozhidaem) in enumerate(PROSBY, 1):

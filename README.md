@@ -12,6 +12,7 @@
 | `pomoshnik/golos/` | Голос: озвучка ответов |
 | `pomoshnik/mozg/` | Мозг: общение с GigaChat |
 | `pomoshnik/ruki/` | Руки: безопасные действия на компьютере |
+| `pomoshnik/spravki/` | Справки: погода, дата и время, курсы ЦБ, Википедия |
 | `pomoshnik/okno/` | Окно: экран с большими кнопками |
 | `pomoshnik/sistema/` | Всё, что зависит от системы: `windows.py` — Windows, `macos.py` — Mac |
 | `pomoshnik/nastrojki.py` | Чтение настроек |
@@ -21,4 +22,12 @@
 | `certs/` | Сюда положим сертификат НУЦ Минцифры |
 | `tests/` | Автоматические проверки |
 
-Файл `config/secrets.toml` с настоящим ключом в git не сохраняется.
+Файл `config/secrets.toml` с настоящим ключом в git не сохраняется. Файл `config/gorod.json`
+(город человека для погоды) тоже хранится только на компьютере.
+
+## Источники справок
+
+- Погода: [MET Norway](https://api.met.no/) (Норвежский метеоинститут), данные по лицензии
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Справки: [Википедия](https://ru.wikipedia.org/), тексты по лицензии CC BY-SA 4.0.
+- Курсы валют: [Банк России](https://www.cbr.ru/).

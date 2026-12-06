@@ -459,7 +459,7 @@ def test_mozg_vyzyvaet_dejstvie_i_otdaet_rezultat(komp):
     g = Gigachat(dejstvie("najti_fajl", opisanie="письмо внуку"), "Нашёл письмо внуку Саше, оно в папке Письма.")
     otvet = Mozg(g, "Добрыня", ruki=ruki).otvetit("Где моё письмо внуку?")
     assert otvet == "Нашёл письмо внуку Саше, оно в папке Письма."
-    assert g.prislano[0][1] is FUNKCII  # действия отправляются GigaChat
+    assert g.prislano[0][1] == FUNKCII  # действия отправляются GigaChat
     vtoroj = g.prislano[1][0]
     assert vtoroj[-2]["function_call"] == {"name": "najti_fajl", "arguments": {"opisanie": "письмо внуку"}}
     assert vtoroj[-2]["functions_state_id"] == "id-1"
@@ -611,16 +611,18 @@ def test_tishina_pri_voprose_eto_net(tmp_path):
     assert [s.vid for s in sobytiya] == ["ne_rasslyshal"]
 
 
-def test_proverka_20_prosb_schitaet_verno():
+def test_proverka_prosb_schitaet_verno():
+    from pomoshnik.proverka_prosb import FUNKCII as VSE_FUNKCII
     from pomoshnik.proverka_prosb import PROSBY, proverit
 
-    assert len(PROSBY) == 20
-    otvety = [dejstvie("najti_fajl", opisanie="письмо")] + ["Хорошо"] * 19
+    assert len(PROSBY) == 25
+    otvety = [dejstvie("najti_fajl", opisanie="письмо")] + ["Хорошо"] * 24
     g = Gigachat(*otvety)
     vyvod = []
     verno, vsego = proverit(g, "Добрыня", pechat=vyvod.append)
-    assert vsego == 20 and verno == 1 + 4  # первая верна + 4 просьбы, где верен ответ словами
-    assert all(f is FUNKCII for _, f in g.prislano)
+    assert vsego == 25 and verno == 1 + 5  # первая верна + 5 просьб, где верен ответ словами
+    assert all(f is VSE_FUNKCII for _, f in g.prislano)
+    assert VSE_FUNKCII[:len(FUNKCII)] == FUNKCII
 
 
 def test_posle_chteniya_vsluh_gigachat_ne_nuzhen(komp):

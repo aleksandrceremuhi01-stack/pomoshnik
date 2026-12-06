@@ -5,7 +5,7 @@
     python -m pomoshnik --skazhi "текст" — произнести текст голосом и выйти (проверка голоса)
     python -m pomoshnik --sprosi "текст" — спросить GigaChat, показать и сказать ответ (проверка мозга)
     python -m pomoshnik --klyuch         — вставить ключ GigaChat (сохранится в config/secrets.toml)
-    python -m pomoshnik --proverka-ruk   — проверить на 20 просьбах, верно ли GigaChat выбирает действие
+    python -m pomoshnik --proverka-ruk   — проверить на 25 просьбах, верно ли GigaChat выбирает действие
 """
 
 import logging
@@ -32,6 +32,9 @@ def pokazat_info(n: Nastrojki, fajl_zhurnala) -> None:
     print("Модель речи: " + ("скачана." if est_li_model() else "ещё не скачана (скачается при первом запуске)."))
     print("Ключ GigaChat: " + ("найден." if klyuch else "пока не добавлен (команда: python -m pomoshnik --klyuch)."))
     print(f"Журнал пишется сюда: {fajl_zhurnala}")
+    # Лицензия CC BY 4.0 требует указать источник погоды
+    print("Источники справок: погода — MET Norway (CC BY 4.0), справки — Википедия (CC BY-SA), "
+          "курсы валют — Банк России.")
 
 
 def proverit_golos(n: Nastrojki, tekst: str) -> None:
@@ -53,6 +56,7 @@ def sozdat_mozg(n: Nastrojki, klyuch: str | None):
     """Мозг с подключением к GigaChat и руками. Без ключа мозг вежливо скажет, что не подключён."""
     from pomoshnik.mozg import Mozg, sozdat_podklyuchenie
     from pomoshnik.ruki import sozdat_ruki
+    from pomoshnik.spravki import sozdat_spravki
 
     try:
         podklyuchenie = sozdat_podklyuchenie(n, klyuch)
@@ -65,8 +69,13 @@ def sozdat_mozg(n: Nastrojki, klyuch: str | None):
         # Без рук помощник всё равно разговаривает, просто не делает действий
         zhurnal.error("Не удалось подготовить руки: %s", type(oshibka).__name__)
         ruki = None
+    try:
+        spravki = sozdat_spravki(n.imya, PAPKA_PROEKTA / "config")
+    except Exception as oshibka:
+        zhurnal.error("Не удалось подготовить справки: %s", type(oshibka).__name__)
+        spravki = None
     return Mozg(podklyuchenie, n.imya, n.soobshenij_v_istorii, kompyuter=sistema.tekushchaya().KOMPYUTER,
-                ruki=ruki, maks_dejstvij=n.maks_dejstvij_na_prosbu)
+                ruki=ruki, maks_dejstvij=n.maks_dejstvij_na_prosbu, spravki=spravki)
 
 
 def sprosit_mozg(n: Nastrojki, klyuch: str | None, vopros: str) -> None:
