@@ -3,3 +3,4 @@
 sherpa-onnx>=2.0.3,<3   # распознавание речи на компьютере (Apache 2.0)
 sounddevice>=0.5,<1     # микрофон (MIT)
 numpy>=2,<3             # работа со звуком (BSD)
+comtypes>=1.4,<2; sys_platform == "win32"   # голос Windows (MIT), только на Windows

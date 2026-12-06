@@ -75,6 +75,14 @@ class Mikrofon:
         except queue.Empty:
             return None
 
+    def ochistit(self) -> None:
+        """Выбрасывает весь накопившийся звук (например, голос самого помощника)."""
+        try:
+            while True:
+                self.ochered.get_nowait()
+        except queue.Empty:
+            pass
+
     def __exit__(self, *args):
         if self.potok is not None:
             self.potok.stop()

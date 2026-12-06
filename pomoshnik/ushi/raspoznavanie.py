@@ -78,6 +78,12 @@ class Ushi:
         self.vremya = 0.0  # сколько секунд звука уже обработано
         self.zhdu_prodolzheniya_do = None  # до какого времени ждём продолжения после имени
 
+    def sbrosit(self) -> None:
+        """Забывает всё услышанное и снова ждёт имя (например, после того как помощник договорил)."""
+        self.potok = self.r.create_stream()
+        self.sostoyanie = ZHDU
+        self.zhdu_prodolzheniya_do = None
+
     def prinyat_zvuk(self, kusok) -> list[Sobytie]:
         """Принимает кусочек звука (числа от -1 до 1, 16000 в секунду). Возвращает события."""
         sobytiya: list[Sobytie] = []

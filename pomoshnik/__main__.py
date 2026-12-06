@@ -1,7 +1,8 @@
 """Запуск программы.
 
-    python -m pomoshnik          — открыть окно, слушать микрофон и ждать имя помощника
-    python -m pomoshnik --info   — только показать сведения о программе (для проверки)
+    python -m pomoshnik                  — открыть окно, слушать микрофон и отвечать
+    python -m pomoshnik --info           — только показать сведения о программе (для проверки)
+    python -m pomoshnik --skazhi "текст" — произнести текст голосом и выйти (проверка голоса)
 """
 
 import logging
@@ -9,21 +10,11 @@ import sys
 import threading
 
 from pomoshnik import __version__, sistema
-from pomoshnik.nastrojki import PAPKA_PROEKTA, Nastrojki, zagruzit_klyuch_gigachat, zagruzit_nastrojki
+from pomoshnik.nastrojki import Nastrojki, zagruzit_klyuch_gigachat, zagruzit_nastrojki
+from pomoshnik.razgovor import SOOBSHCHENIYA, Razgovor
 from pomoshnik.zhurnal import nastroit_zhurnal
 
 zhurnal = logging.getLogger("pomoshnik")
-
-# Все сообщения для человека — в одном месте, простыми словами
-SOOBSHCHENIYA = {
-    "skachivayu": "Готовлюсь к первому запуску. Скачиваю модель речи: {}%",
-    "net_interneta": "Не получилось скачать модель речи. Проверьте интернет и запустите программу ещё раз.",
-    "net_mikrofona": "Не нашёл микрофон. Подключите микрофон и запустите программу ещё раз.",
-    "zhdu": "Жду. Позовите меня: «{}»",
-    "slushayu": "Слушаю",
-    "ne_rasslyshal": "Не расслышал. Скажите ещё раз, пожалуйста.",
-    "oshibka": "Что-то пошло не так. Закройте программу и запустите её ещё раз.",
-}
 
 
 def pokazat_info(n: Nastrojki, fajl_zhurnala) -> None:
@@ -39,8 +30,21 @@ def pokazat_info(n: Nastrojki, fajl_zhurnala) -> None:
     print(f"Журнал пишется сюда: {fajl_zhurnala}")
 
 
+def proverit_golos(n: Nastrojki, tekst: str) -> None:
+    """Произносит текст и сообщает, каким голосом. Для проверки голоса без микрофона."""
+    from pomoshnik.golos import Golos
+
+    golos = Golos(n.skorost_rechi, n.golos)
+    if not golos.est_golos:
+        print(golos.problema)
+        return
+    print(f"Говорю голосом: {golos.dvizhok.imya}")
+    golos.skazat(tekst)
+
+
 def rabota_ushej(n: Nastrojki, okno) -> None:
-    """Работает в отдельном потоке: готовит модель, открывает микрофон и слушает."""
+    """Работает в отдельном потоке: готовит модель, голос и микрофон, потом слушает и отвечает."""
+    from pomoshnik.golos import Golos
     from pomoshnik.ushi.mikrofon import Mikrofon, NetMikrofona, est_li_mikrofon
     from pomoshnik.ushi.model import PAPKA_MODELEJ, est_li_model, skachat_model
     from pomoshnik.ushi.raspoznavanie import CHASTOTA, Ushi, sozdat_raspoznavatel
@@ -59,28 +63,27 @@ def rabota_ushej(n: Nastrojki, okno) -> None:
             okno.pokazat_sostoyanie(SOOBSHCHENIYA["net_mikrofona"])
             return
 
+        # Голос создаём в этом же потоке: на Windows он должен говорить там, где создан
+        golos = Golos(n.skorost_rechi, n.golos)
+        if not golos.est_golos:
+            # Без голоса работаем дальше, но честно пишем на экране, что не так
+            okno.pokazat_tekst(golos.problema)
+
         raspoznavatel = sozdat_raspoznavatel(
             PAPKA_MODELEJ, n.imya, n.pauza_konca_frazy_sek, PAPKA_MODELEJ / "vremennoe"
         )
         ushi = Ushi(raspoznavatel, n.imya)
-        okno.pokazat_sostoyanie(SOOBSHCHENIYA["zhdu"].format(n.imya))
-        zhurnal.info("Уши готовы, жду имя")
+        zhurnal.info("Уши и голос готовы, жду имя")
 
         with Mikrofon(CHASTOTA) as mikrofon:
+            razgovor = Razgovor(okno, golos, ushi, mikrofon, n.imya)
+            razgovor.zhdu()
             while True:
                 kusok = mikrofon.sleduyushchij()
                 if kusok is None:
                     continue
-                for s in ushi.prinyat_zvuk(kusok):
-                    # В журнал пишем только сам факт события, без текста: там могут быть личные данные
-                    zhurnal.info("Событие: %s", s.vid)
-                    if s.vid == "imya":
-                        okno.pokazat_sostoyanie(SOOBSHCHENIYA["slushayu"])
-                    elif s.vid == "fraza":
-                        okno.pokazat_tekst(s.tekst[:1].upper() + s.tekst[1:])
-                        okno.pokazat_sostoyanie(SOOBSHCHENIYA["zhdu"].format(n.imya))
-                    elif s.vid == "ne_rasslyshal":
-                        okno.pokazat_sostoyanie(SOOBSHCHENIYA["ne_rasslyshal"])
+                for sobytie in ushi.prinyat_zvuk(kusok):
+                    razgovor.obrabotat(sobytie)
     except NetMikrofona:
         okno.pokazat_sostoyanie(SOOBSHCHENIYA["net_mikrofona"])
     except Exception:
@@ -97,6 +100,11 @@ def main() -> None:
 
     if "--info" in sys.argv:
         pokazat_info(n, fajl_zhurnala)
+        return
+    if "--skazhi" in sys.argv:
+        nomer = sys.argv.index("--skazhi")
+        tekst = " ".join(sys.argv[nomer + 1:]) or f"Здравствуйте! Я {n.imya}, ваш помощник."
+        proverit_golos(n, tekst)
         return
 
     from pomoshnik.okno.prostoe import ProstoeOkno
