@@ -14,7 +14,7 @@ from pomoshnik.spravki import vremya
 from pomoshnik.spravki.gorod import Gorod
 from pomoshnik.spravki.internet import Internet, OshibkaSeti
 from pomoshnik.spravki.kursy import Kursy, kody_iz_teksta
-from pomoshnik.spravki.pogoda import Pogoda, svodka
+from pomoshnik.spravki.pogoda import Pogoda, pro_zont, svodka
 from pomoshnik.spravki.vikipediya import Vikipediya, dlya_chteniya
 
 zhurnal = logging.getLogger(__name__)
@@ -44,10 +44,11 @@ FUNKCII_SPRAVOK = [
         "description": "Узнать погоду на сегодня или на день вперёд (до 8 дней). Ответ скажет программа.",
         "parameters": {"type": "object", "properties": {
             "cherez_dnej": {"type": "integer", "description": "0 — сегодня, 1 — завтра, 2 — послезавтра и т. д."},
-            "gorod": {"type": "string", "description": "Только если человек назвал другой город"}},
+            "gorod": {"type": "string", "description": "Только если человек назвал другой город"},
+            "pro_zont": {"type": "boolean", "description": "true, если спрашивают про зонт или дождь"}},
             "required": ["cherez_dnej"]},
         "few_shot_examples": [
-            {"request": "Нужен ли завтра зонтик?", "params": {"cherez_dnej": 1}},
+            {"request": "Брать ли завтра зонтик?", "params": {"cherez_dnej": 1, "pro_zont": True}},
             {"request": "Какая погода в Сочи?", "params": {"cherez_dnej": 0, "gorod": "Сочи"}},
         ],
         "return_parameters": {"type": "object", "properties": {"status": _STATUS}},
@@ -102,9 +103,17 @@ DATA = re.compile(r"какое\s+(?:сегодня\s+)?число|какой\s+(
                   r"|какая\s+(?:сегодня\s+)?дата|какой\s+(?:сейчас\s+)?месяц|какой\s+(?:сейчас\s+)?год")
 POGODA = re.compile(r"погод|сколько\s+(?:сейчас\s+)?градусов|какая\s+(?:сейчас\s+)?температура"
                     r"|на\s+улице\s+(?:холодно|тепло|мороз)")
-# С этими словами вопрос о погоде сложнее (день недели, прошлое, совет) — отдаём GigaChat
-POGODA_SLOZHNO = re.compile(r"недел|выходн|был|вчера|понедельник|вторник|сред|четверг|пятниц"
-                            r"|суббот|воскресен|через|зонт|одеться|одеть|надеть|утром|вечером|ночью|днем")
+# С этими словами вопрос о погоде сложнее (выходные, прошлое, совет) — отдаём GigaChat
+POGODA_SLOZHNO = re.compile(r"недел|выходн|был|вчера|через|одеться|одеть|надеть|утром|вечером|ночью|днем")
+# «в субботу», «во вторник» — день недели считает программа (GigaChat в этом ошибается)
+DEN_NEDELI = re.compile(r"\b(?:в|во|на)\s+(понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)\b")
+NOMER_DNYA = {"понедельник": 0, "вторник": 1, "среду": 2, "четверг": 3, "пятницу": 4, "субботу": 5,
+              "воскресенье": 6}
+ZONT = re.compile(r"зонт")
+# Слова, по которым видно, что могут понадобиться справки (тогда их описание уходит GigaChat)
+SLOVA_SPRAVOK = ("погод", "градус", "зонт", "холодн", "тепл", "мороз", "дожд", "снег", "прогноз", "одеть",
+                 "одеться", "курс", "валют", "доллар", "евро", "юан", "рубл", "почем", "википед", "расскаж",
+                 "кто так", "кто был", "что так", "что значит", "живу", "город", "переехал")
 # «погода в Сочи», «какая погода завтра в городе Тула» — город после «в»
 POGODA_V_GORODE = re.compile(r"\bв\s+(?:городе\s+)?([а-я-]+(?:\s+[а-я-]+){0,2})")
 NE_GOROD = {"доме", "квартире", "комнате", "мире", "россии", "стране", "области", "районе", "среднем",
@@ -120,6 +129,21 @@ KURS = re.compile(r"курс|сколько\s+стоит|почем|по\s+че�
 KURS_BEZ_VALYUTY = re.compile(r"курсы?\s+валют|какой\s+(?:сейчас\s+|сегодня\s+)?курс$")
 
 
+def kakoj_den(t: str, segodnya: int | None = None) -> tuple[int, str]:
+    """Через сколько дней тот день, о котором спрашивают, и фраза без него.
+    «в субботу» (а сегодня воскресенье) → 6. segodnya — номер дня недели сегодня (для проверок)."""
+    if segodnya is None:
+        from datetime import date
+        segodnya = date.today().weekday()
+    m = DEN_NEDELI.search(t)
+    if m:
+        cherez = (NOMER_DNYA[m.group(1)] - segodnya) % 7
+        if cherez == 0 and re.search(r"будет|следующ", t):
+            cherez = 7  # «какая погода будет в воскресенье», а сегодня воскресенье — следующее
+        return cherez, " ".join((t[:m.start()] + " " + t[m.end():]).split())
+    return (2 if "послезавтра" in t else 1 if "завтра" in t else 0), t
+
+
 def normalizovat(tekst: str) -> str:
     tekst = (tekst or "").lower().replace("ё", "е")
     tekst = re.sub(r"[^\w\s-]", " ", tekst)
@@ -132,6 +156,12 @@ class Spravki:
 
     funkcii = FUNKCII_SPRAVOK
     nazvaniya = NAZVANIYA_SPRAVOK
+
+    @staticmethod
+    def nuzhny(tekst: str) -> bool:
+        """Похоже ли, что для вопроса понадобятся справки (тогда их описание уходит GigaChat)."""
+        tekst = (tekst or "").lower().replace("ё", "е")
+        return any(slovo in tekst for slovo in SLOVA_SPRAVOK) or bool(DEN_NEDELI.search(tekst))
 
     def __init__(self, imya: str, fajl_goroda: Path, internet: Internet | None = None, poyas=None):
         self.imya = imya
@@ -146,7 +176,7 @@ class Spravki:
 
     # ---------- готовые фразы ----------
 
-    def skazat_pogodu(self, cherez_dnej: int = 0, drugoj_gorod: str = "") -> str:
+    def skazat_pogodu(self, cherez_dnej: int = 0, drugoj_gorod: str = "", zont: bool = False) -> str:
         try:
             cherez_dnej = max(0, min(int(cherez_dnej or 0), 30))
         except (TypeError, ValueError):
@@ -160,7 +190,10 @@ class Spravki:
                 mesto = self.gorod.moj()
                 if not mesto:
                     return FRAZY_SPRAVOK["ne_znayu_goroda"].format(imya=self.imya)
-            tekst = svodka(self.pogoda.prognoz(mesto["lat"], mesto["lon"]), mesto["gorod"], cherez_dnej)
+            dannye = self.pogoda.prognoz(mesto["lat"], mesto["lon"])
+            tekst = svodka(dannye, mesto["gorod"], cherez_dnej)
+            if zont:
+                tekst = pro_zont(dannye, cherez_dnej) + " " + tekst
         except OshibkaSeti:
             return FRAZY_SPRAVOK["net_svyazi_pogoda"]
         if not drugoj_gorod and self.gorod.nado_podskazat():
@@ -209,20 +242,21 @@ class Spravki:
                 return vremya.skolko_vremeni()
             if DATA.search(t) and not re.search(r"завтра|вчера|будет|был", t):
                 return vremya.kakoe_segodnya()
-            if POGODA.search(t):
+            if POGODA.search(t) or ZONT.search(t):
                 if POGODA_SLOZHNO.search(t):
                     return None
-                cherez = 2 if "послезавтра" in t else 1 if "завтра" in t else 0
+                cherez, t = kakoj_den(t)
+                zont = bool(ZONT.search(t))
                 m = POGODA_V_GORODE.search(t)
                 if not m:
-                    return self.skazat_pogodu(cherez)
+                    return self.skazat_pogodu(cherez, zont=zont)
                 # Погода в другом городе: убираем «завтра», «будет» и т. п. из названия
                 slova = [s for s in m.group(1).split() if s not in SLOVA_DNYA]
                 if not slova or slova[0] in NE_GOROD:
                     return None
                 if not self.gorod.drugoj(" ".join(slova)):
                     return None  # не город — пусть разбирается GigaChat
-                return self.skazat_pogodu(cherez, " ".join(slova))
+                return self.skazat_pogodu(cherez, " ".join(slova), zont=zont)
             if KURS.search(t):
                 kody = kody_iz_teksta(t)
                 if kody or KURS_BEZ_VALYUTY.search(t):
@@ -246,7 +280,8 @@ class Spravki:
         a = argumenty if isinstance(argumenty, dict) else {}
         try:
             if imya == "uznat_pogodu":
-                return self._gotovo(self.skazat_pogodu(a.get("cherez_dnej", 0), str(a.get("gorod") or "")))
+                return self._gotovo(self.skazat_pogodu(a.get("cherez_dnej", 0), str(a.get("gorod") or ""),
+                                                       zont=a.get("pro_zont") is True))
             if imya == "uznat_kurs":
                 valyuty = a.get("valyuty") or []
                 return self._gotovo(self.skazat_kurs(valyuty if isinstance(valyuty, list) else [valyuty]))

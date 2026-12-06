@@ -302,7 +302,7 @@ def test_bystrye_pogoda(spravki):
 
 
 @pytest.mark.parametrize("vopros", [
-    "какая погода будет в субботу", "какая погода в комнате", "какая погода в Абырвалге", "какая погода была вчера", "нужен ли зонт",
+    "какая погода на выходных", "какая погода в комнате", "какая погода в Абырвалге", "какая погода была вчера",
     "напиши письмо про погоду", "открой сайт погоды", "курс лечения", "сколько стоит хлеб",
     "расскажи о себе", "расскажи про погоду в мире", "как у тебя дела", "",
 ])
@@ -426,7 +426,7 @@ def test_mozg_prostoj_vopros_bez_gigachat(spravki):
 def test_mozg_pogoda_cherez_gigachat_odin_zapros(spravki):
     s, _, _ = spravki
     g = Gigachat(funkciya("uznat_pogodu", cherez_dnej=1))
-    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Нужен ли завтра зонтик?")
+    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Будет ли холодно на выходных?")
     assert otvet.startswith("Завтра в городе Бердск")
     assert len(g.prislano) == 1  # фраза готова — второй запрос к GigaChat не нужен
     vopros = g.prislano[0][0][-1]["content"]
@@ -465,3 +465,77 @@ def test_mozg_neizvestnaya_funkciya_bez_ruk(spravki):
     s, _, _ = spravki
     g = Gigachat(OtvetModeli(tekst="Не умею.", funkciya={"name": "udalit_fajl", "arguments": {}}))
     assert Mozg(g, "Добрыня", spravki=s).otvetit("Удали всё") == "Не умею."
+
+
+# ---------------- дни недели, зонт, экономия токенов ----------------
+
+def test_kakoj_den():
+    from pomoshnik.spravki import kakoj_den
+    # сегодня воскресенье (6): ближайшая суббота — через 6 дней
+    assert kakoj_den("какая погода в субботу", segodnya=6) == (6, "какая погода")
+    assert kakoj_den("погода во вторник в сочи", segodnya=6) == (2, "погода в сочи")
+    assert kakoj_den("какая погода будет в воскресенье", segodnya=6)[0] == 7
+    assert kakoj_den("погода в воскресенье", segodnya=6)[0] == 0
+    assert kakoj_den("погода послезавтра", segodnya=6)[0] == 2
+
+
+def test_bystrye_den_nedeli_bez_gigachat(spravki):
+    s, _, _ = spravki
+    otvet = s.bystryj_otvet("Какая погода будет в субботу?")
+    assert otvet and "в городе Бердск" in otvet
+    assert "в городе Бердск" in s.bystryj_otvet("Какая погода будет в среду в Сочи")
+
+
+def test_pro_zont():
+    from pomoshnik.spravki.pogoda import pro_zont
+    seychas = utro_segodnya()
+    assert pro_zont(met_prognoz(seychas), 0, seychas) == "Зонт не понадобится: осадков не ожидается."
+    assert pro_zont(met_prognoz(seychas), 1, seychas) == "Дождя не будет, зонт не нужен, но ожидается небольшой снег."
+    dozhd = met_prognoz(seychas, kod_zavtra="lightrain")
+    assert pro_zont(dozhd, 1, seychas) == "Зонт лучше взять: ожидается небольшой дождь."
+
+
+def test_bystrye_zont(spravki):
+    s, _, _ = spravki
+    otvet = s.bystryj_otvet("Нужен ли завтра зонтик?")
+    assert otvet.startswith("Дождя не будет, зонт не нужен, но ожидается небольшой снег. Завтра в городе Бердск")
+    assert s.vypolnit("uznat_pogodu", {"cherez_dnej": 1, "pro_zont": True})["skazat"].startswith("Дождя не будет")
+
+
+def test_dlya_chteniya_skobki_i_znachki():
+    from pomoshnik.spravki.vikipediya import dlya_chteniya
+    assert dlya_chteniya("Суворов (13 [24] ноября 1729, Москва) — полководец.") == \
+        "Суворов (13 ноября 1729, Москва) — полководец."
+    assert dlya_chteniya("Площадь 31 722 км². Глубина 1642 м.") == \
+        "Площадь 31 722 квадратных километров. Глубина 1642 м."
+
+
+def test_funkcii_tolko_kogda_nuzhny():
+    """Описания функций стоят ~3 тысячи токенов на вопрос — отправляем только нужные."""
+    from pomoshnik.proverka_prosb import PROSBY, TEKST
+    from pomoshnik.ruki.dejstviya import NAZVANIYA_FUNKCIJ, nuzhny_dejstviya
+    for prosba, ozhidaem in PROSBY:
+        if ozhidaem & NAZVANIYA_FUNKCIJ and TEKST not in ozhidaem:
+            assert nuzhny_dejstviya(prosba), prosba
+        if ozhidaem & Spravki.nazvaniya:
+            assert Spravki.nuzhny(prosba), prosba
+    for razgovor in ["Как у вас дела?", "Спасибо, Добрыня", "Мне звонят из банка и просят код"]:
+        assert not nuzhny_dejstviya(razgovor) and not Spravki.nuzhny(razgovor), razgovor
+
+
+def test_mozg_razgovor_bez_opisanij_funkcij(spravki):
+    from pomoshnik.ruki.dejstviya import Ruki
+    s, _, _ = spravki
+
+    class RukiZaglushka:
+        funkcii = [{"name": "najti_fajl"}]
+        nuzhny = staticmethod(Ruki.nuzhny)
+
+    g = Gigachat("Всё хорошо, спасибо!", "Нашёл.", "Не знаю.")
+    mozg = Mozg(g, "Добрыня", ruki=RukiZaglushka(), spravki=s)
+    mozg.otvetit("Как у вас дела?")
+    assert g.prislano[0][1] is None  # простой разговор — без описаний функций, дёшево
+    mozg.otvetit("Где моё письмо внуку?")
+    assert [f["name"] for f in g.prislano[1][1]] == ["najti_fajl"]  # только действия, без справок
+    mozg.otvetit("а второе?")  # короткое продолжение — смотрим на прошлый вопрос
+    assert g.prislano[2][1] is not None

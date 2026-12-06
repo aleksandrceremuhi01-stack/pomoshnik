@@ -169,3 +169,18 @@ class Pogoda:
             pass
         self._zapas[klyuch] = (do_kakogo, otvet.headers.get("Last-Modified"), dannye)
         return dannye
+
+
+def pro_zont(dannye: dict, cherez_dnej: int = 0, seychas: datetime | None = None) -> str:
+    """Прямой ответ на «нужен ли зонт»: человеку не надо догадываться по слову «пасмурно»."""
+    seychas = seychas or datetime.now().astimezone()
+    den = (seychas + timedelta(days=max(cherez_dnej, 0))).date()
+    kody = [p.kod for p in tochki(dannye)
+            if p.vremya.date() == den and (cherez_dnej > 0 or p.vremya >= seychas - timedelta(hours=1))]
+    dozhd = [k for k in kody if any(s in k for s in ("rain", "sleet", "thunder"))]
+    if dozhd:
+        return f"Зонт лучше взять: ожидается {chashche_vsego(dozhd)}."
+    sneg = [k for k in kody if "snow" in k]
+    if sneg:
+        return f"Дождя не будет, зонт не нужен, но ожидается {chashche_vsego(sneg)}."
+    return "Зонт не понадобится: осадков не ожидается."

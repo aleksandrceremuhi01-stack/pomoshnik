@@ -12,6 +12,9 @@ from pomoshnik.spravki.internet import Internet, OshibkaSeti
 ADRES = "https://ru.wikipedia.org/w/api.php"
 MAKS_TEKST = 1200       # столько букв статьи просим у Википедии
 MAKS_VSLUH = 400        # столько букв читаем вслух (2–3 предложения)
+# Значки, которые голос прочитает неправильно
+EDINICY = {"км²": "квадратных километров", "км³": "кубических километров", "м²": "квадратных метров",
+           "°C": " градусов", "°С": " градусов", "%": " процентов", "²": "", "³": ""}
 
 # Слова в кратком описании статьи, по которым видно, что это населённый пункт
 NASELENNYJ_PUNKT = re.compile(
@@ -83,7 +86,10 @@ def ochistit(tekst: str) -> str:
 def dlya_chteniya(tekst: str, maks: int = MAKS_VSLUH) -> str:
     """Начало статьи, удобное для чтения вслух: без скобок с переводами и произношением
     (скобки с годами оставляем) и только целые предложения, не длиннее maks букв."""
+    tekst = re.sub(r"\s*\[[^\[\]]*\]", "", tekst)        # [24] — даты по старому стилю, сноски
     tekst = re.sub(r"\s*\([^()\d]*\)", "", tekst)
+    for znachok, slovami in EDINICY.items():
+        tekst = tekst.replace(znachok, slovami)
     tekst = re.sub(r"\s+([,.;:])", r"\1", tekst)
     predlozheniya = re.split(r"(?<=[.!?])\s+(?=[А-ЯЁA-Z0-9«])", tekst.strip())
     rezultat = ""

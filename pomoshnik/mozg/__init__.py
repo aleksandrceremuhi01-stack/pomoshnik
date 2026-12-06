@@ -134,7 +134,7 @@ class Mozg:
             # Какое сегодня число — в конце, к самому вопросу (около 15 токенов)
             sejchas = vremya.dlya_gigachat() if self.spravki is not None else ""
             soobshcheniya.append({"role": "user", "content": sejchas + vopros})
-            funkcii = self.funkcii or None
+            funkcii = self._nuzhnye_funkcii(vopros)
 
             vsego = {"zapros": 0, "otvet": 0, "vsego": 0, "iz_kesha": 0}
             dejstvij = 0
@@ -186,6 +186,20 @@ class Mozg:
                 return itog  # беду в историю разговора не записываем
             self._zapomnit(vopros, itog)
             return itog
+
+    def _nuzhnye_funkcii(self, vopros: str) -> list | None:
+        """Описания функций дорогие (тысячи токенов), поэтому отправляем только нужные:
+        действия — если просьба про файлы или сайты, справки — если про погоду, курс, Википедию.
+        Смотрим и на прошлый вопрос, чтобы понять продолжение («а завтра?»)."""
+        proshlyj = next((s["content"] for s in reversed(self.istoriya) if s["role"] == "user"), "")
+        funkcii = []
+        for instrument in (self.ruki, self.spravki):
+            if instrument is None:
+                continue
+            nuzhny = getattr(instrument, "nuzhny", None)
+            if nuzhny is None or nuzhny(vopros) or (len(vopros.split()) <= 4 and nuzhny(proshlyj)):
+                funkcii += list(instrument.funkcii)
+        return funkcii or None
 
     def _kto_delaet(self, imya: str):
         """Кто выполняет функцию: справки или руки. None — такой функции нет."""
