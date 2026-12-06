@@ -1,0 +1,16 @@
+# Секреты: ключ GigaChat никогда не попадает в git
+config/secrets.toml
+
+# Журнал и копии файлов
+logs/
+backups/
+
+# Модели распознавания речи и голоса (большие файлы, скачиваются отдельно)
+models/
+
+# Служебные файлы Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/

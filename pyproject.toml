@@ -1,0 +1,9 @@
+[project]
+name = "pomoshnik"
+version = "0.0.1"
+description = "Голосовой помощник для пожилых людей"
+# Нужен Python 3.11 или новее. Точную версию для Windows 10 выберем на шаге 1.
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
