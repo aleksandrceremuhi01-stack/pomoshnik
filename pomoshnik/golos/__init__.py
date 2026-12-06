@@ -6,6 +6,7 @@
 """
 
 import logging
+import os
 
 from pomoshnik import sistema
 
@@ -20,6 +21,9 @@ class Golos:
         self.problema = ""  # что показать человеку, если голоса нет
         self.dvizhok = None
         modul = sistema.tekushchaya()
+        if os.environ.get("POMOSHNIK_BEZ_ZVUKA") == "1":
+            # Для автоматических проверок: «тихий» голос, который ничего не произносит
+            from pomoshnik.sistema import drugaya as modul
         try:
             self.dvizhok = modul.sozdat_golos(skorost, nazvanie)
             self.est_golos = True

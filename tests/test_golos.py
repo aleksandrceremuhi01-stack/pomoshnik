@@ -85,11 +85,14 @@ def test_mac_skorost_v_granicah():
 
 def test_golos_ne_padaet_bez_golosa(monkeypatch):
     from pomoshnik import golos as modul_golosa
+    from pomoshnik import sistema
     from pomoshnik.sistema import drugaya
 
     def slomano(*a, **k):
         raise drugaya.NetRusskogoGolosa()
 
+    # Подменяем систему на заглушку на любой системе (Windows, Mac, облако)
+    monkeypatch.setattr(sistema, "tekushchaya", lambda: drugaya)
     monkeypatch.setattr(drugaya, "sozdat_golos", slomano)
     g = modul_golosa.Golos(1.0)
     assert g.est_golos is False
@@ -97,9 +100,10 @@ def test_golos_ne_padaet_bez_golosa(monkeypatch):
     g.skazat("проверка")  # не падает
 
 
-def test_golos_ne_padaet_esli_slomalsya_vo_vremya_rechi():
+def test_golos_ne_padaet_esli_slomalsya_vo_vremya_rechi(monkeypatch):
     from pomoshnik.golos import Golos
 
+    monkeypatch.setenv("POMOSHNIK_BEZ_ZVUKA", "1")
     g = Golos(1.0)
 
     class Slomannyj:
@@ -207,7 +211,18 @@ def test_komanda_skazhi():
     rez = subprocess.run(
         [sys.executable, "-m", "pomoshnik", "--skazhi", "проверка"],
         cwd=PAPKA_PROEKTA, capture_output=True, text=True, encoding="utf-8", timeout=60,
-        env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+        # Без звука: проверка не должна говорить вслух
+        env=dict(os.environ, PYTHONIOENCODING="utf-8", POMOSHNIK_BEZ_ZVUKA="1"),
     )
     assert rez.returncode == 0, rez.stderr
-    assert "Говорю голосом" in rez.stdout or "русский голос" in rez.stdout
+    assert "Говорю голосом: тихий голос для проверок" in rez.stdout
+
+
+def test_bez_zvuka_nichego_ne_govorit(monkeypatch):
+    """В автоматических проверках помощник не говорит вслух."""
+    from pomoshnik.golos import Golos
+
+    monkeypatch.setenv("POMOSHNIK_BEZ_ZVUKA", "1")
+    g = Golos(1.0)
+    g.skazat("тихо")
+    assert g.dvizhok.skazano == ["тихо"]
