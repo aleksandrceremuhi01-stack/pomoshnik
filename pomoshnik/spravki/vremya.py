@@ -43,6 +43,6 @@ def kakoe_segodnya(moment: datetime | None = None) -> str:
 
 
 def dlya_gigachat(moment: datetime | None = None) -> str:
-    """Короткая строка в инструкцию GigaChat, чтобы он знал, какое сегодня число (около 15 токенов)."""
+    """Пометка к вопросу для GigaChat, чтобы он знал, какое сегодня число (около 15 токенов)."""
     moment = moment or datetime.now()
-    return f" Сейчас {DNI_NEDELI[moment.weekday()]}, {data_slovami(moment)}, {moment:%H:%M}."
+    return f"[Сейчас {DNI_NEDELI[moment.weekday()]}, {data_slovami(moment)}, {moment:%H:%M}] "

@@ -49,4 +49,8 @@ def nastroit_zhurnal(sekrety=(), papka: Path = PAPKA_ZHURNALA) -> Path:
             kornevoj.removeHandler(h)
             h.close()
     kornevoj.addHandler(obrabotchik)
+    # Библиотека httpx пишет в журнал каждый адрес целиком, а в адресе может быть город
+    # или слова вопроса. Оставляем от неё только предупреждения и ошибки.
+    for imya in ("httpx", "httpcore"):
+        logging.getLogger(imya).setLevel(logging.WARNING)
     return fajl

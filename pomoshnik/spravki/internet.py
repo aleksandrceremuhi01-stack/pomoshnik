@@ -14,6 +14,8 @@ import httpx
 from pomoshnik import __version__
 
 zhurnal = logging.getLogger(__name__)
+# httpx пишет в журнал адреса целиком (с городом и словами вопроса) — это не нужно
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Как программа представляется сайтам: название, версия и где про неё прочитать
 USER_AGENT = (f"Pomoshnik/{__version__} (+https://github.com/aleksandrceremuhi01-stack/pomoshnik) "

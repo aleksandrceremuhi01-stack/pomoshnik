@@ -15,7 +15,7 @@ from pomoshnik.spravki.gorod import Gorod
 from pomoshnik.spravki.internet import Internet, OshibkaSeti
 from pomoshnik.spravki.kursy import Kursy, kody_iz_teksta
 from pomoshnik.spravki.pogoda import Pogoda, svodka
-from pomoshnik.spravki.vikipediya import Vikipediya
+from pomoshnik.spravki.vikipediya import Vikipediya, dlya_chteniya
 
 zhurnal = logging.getLogger(__name__)
 
@@ -26,7 +26,10 @@ FRAZY_SPRAVOK = {
     "ne_znayu_goroda": "Я пока не знаю, в каком вы городе. Скажите, например: {imya}, я живу в Москве.",
     "ne_nashel_gorod": "Я не нашёл такой город. Скажите, пожалуйста, ещё раз и помедленнее.",
     "zapomnil": "Запомнил: город {gorod}. Теперь погоду буду говорить для него.",
-    "podskazka": " Если вы живёте в другом городе, скажите: {imya}, я живу в, и назовите свой город.",
+    "podskazka": " Если вы живёте в другом городе, скажите, например: {imya}, я живу в Москве. "
+                 "Только вместо Москвы назовите свой город.",
+    "vikipediya": "В Википедии написано: {tekst}",
+    "net_v_vikipedii": "В Википедии я про это ничего не нашёл.",
     "oshibka": "Не получилось узнать. Попробуйте, пожалуйста, ещё раз чуть позже.",
 }
 
@@ -62,7 +65,7 @@ FUNKCII_SPRAVOK = [
     {
         "name": "spravka_vikipedii",
         "description": "Найти в Википедии справку о человеке, месте, событии или предмете. "
-                       "Перескажи коротко своими словами и скажи, что это из Википедии.",
+                       "Справку программа прочитает сама.",
         "parameters": {"type": "object", "properties": {
             "zapros": {"type": "string", "description": "Что искать, например «Юрий Гагарин»"}},
             "required": ["zapros"]},
@@ -70,8 +73,7 @@ FUNKCII_SPRAVOK = [
             {"request": "Расскажи, кто такой Гагарин", "params": {"zapros": "Юрий Гагарин"}},
             {"request": "Посмотри в Википедии про озеро Байкал", "params": {"zapros": "Байкал"}},
         ],
-        "return_parameters": {"type": "object", "properties": {
-            "status": _STATUS, "nazvanie": {"type": "string"}, "tekst": {"type": "string"}}},
+        "return_parameters": {"type": "object", "properties": {"status": _STATUS}},
     },
     {
         "name": "zapomnit_gorod",
@@ -100,9 +102,20 @@ DATA = re.compile(r"какое\s+(?:сегодня\s+)?число|какой\s+(
                   r"|какая\s+(?:сегодня\s+)?дата|какой\s+(?:сейчас\s+)?месяц|какой\s+(?:сейчас\s+)?год")
 POGODA = re.compile(r"погод|сколько\s+(?:сейчас\s+)?градусов|какая\s+(?:сейчас\s+)?температура"
                     r"|на\s+улице\s+(?:холодно|тепло|мороз)")
-# С этими словами вопрос о погоде сложнее (другой город, день недели, прошлое) — отдаём GigaChat
-POGODA_SLOZHNO = re.compile(r"\bв\s|\bво\s|недел|выходн|был|вчера|понедельник|вторник|сред|четверг|пятниц"
-                            r"|суббот|воскресен|через|зонт|одеться|одеть|надеть")
+# С этими словами вопрос о погоде сложнее (день недели, прошлое, совет) — отдаём GigaChat
+POGODA_SLOZHNO = re.compile(r"недел|выходн|был|вчера|понедельник|вторник|сред|четверг|пятниц"
+                            r"|суббот|воскресен|через|зонт|одеться|одеть|надеть|утром|вечером|ночью|днем")
+# «погода в Сочи», «какая погода завтра в городе Тула» — город после «в»
+POGODA_V_GORODE = re.compile(r"\bв\s+(?:городе\s+)?([а-я-]+(?:\s+[а-я-]+){0,2})")
+NE_GOROD = {"доме", "квартире", "комнате", "мире", "россии", "стране", "области", "районе", "среднем",
+            "целом", "общем", "основном", "норме", "порядке", "течение"}
+SLOVA_DNYA = {"сегодня", "сейчас", "завтра", "послезавтра", "будет", "там", "на", "улице"}
+# «расскажи про Байкал», «кто такой Суворов», «что такое радуга» — справка из Википедии
+VIKIPEDIYA = re.compile(r"(?:расскажи(?:те)?|прочитай(?:те)?)\s+(?:мне\s+)?(?:коротко\s+|немного\s+)?(?:про|о|об)\s+(.+)"
+                        r"|кто\s+(?:такой|такая|такие|был|была)\s+(.+)"
+                        r"|что\s+такое\s+(.+)")
+NE_VIKIPEDIYA = {"себе", "себя", "тебе", "тебя", "мне", "меня", "нас", "нам", "вас", "вам", "это", "этом",
+                 "погоде", "погоду", "погода", "сегодня", "завтра", "новости", "новостях", "компьютер", "компьютере"}
 KURS = re.compile(r"курс|сколько\s+стоит|почем|по\s+чем")
 KURS_BEZ_VALYUTY = re.compile(r"курсы?\s+валют|какой\s+(?:сейчас\s+|сегодня\s+)?курс$")
 
@@ -130,7 +143,6 @@ class Spravki:
             self.gorod = Gorod(fajl_goroda, self.vikipediya)
         else:
             self.gorod = Gorod(fajl_goroda, self.vikipediya, poyas)
-        self._podskazal = False  # подсказку про свой город говорим один раз за запуск
 
     # ---------- готовые фразы ----------
 
@@ -151,8 +163,7 @@ class Spravki:
             tekst = svodka(self.pogoda.prognoz(mesto["lat"], mesto["lon"]), mesto["gorod"], cherez_dnej)
         except OshibkaSeti:
             return FRAZY_SPRAVOK["net_svyazi_pogoda"]
-        if not drugoj_gorod and not mesto.get("sam") and not self._podskazal:
-            self._podskazal = True
+        if not drugoj_gorod and self.gorod.nado_podskazat():
             tekst += FRAZY_SPRAVOK["podskazka"].format(imya=self.imya)
         zhurnal.info("Справка: погода")
         return tekst
@@ -175,6 +186,14 @@ class Spravki:
             return FRAZY_SPRAVOK["ne_nashel_gorod"]
         return FRAZY_SPRAVOK["zapomnil"].format(gorod=mesto["gorod"])
 
+    def skazat_iz_vikipedii(self, zapros: str) -> str | None:
+        """Читаем начало статьи почти дословно: GigaChat не пересказывает — не исказит и не потратит токены.
+        None — в Википедии ничего не нашлось."""
+        najdeno = self.vikipediya.spravka(zapros)
+        tekst = dlya_chteniya(najdeno["tekst"]) if najdeno else ""
+        zhurnal.info("Справка: Википедия, %s", "нашёл" if tekst else "не нашёл")
+        return FRAZY_SPRAVOK["vikipediya"].format(tekst=tekst) if tekst else None
+
     # ---------- быстрые ответы ----------
 
     def bystryj_otvet(self, vopros: str) -> str | None:
@@ -191,14 +210,30 @@ class Spravki:
             if DATA.search(t) and not re.search(r"завтра|вчера|будет|был", t):
                 return vremya.kakoe_segodnya()
             if POGODA.search(t):
-                if POGODA_SLOZHNO.search(t.replace("на улице", "")):
+                if POGODA_SLOZHNO.search(t):
                     return None
                 cherez = 2 if "послезавтра" in t else 1 if "завтра" in t else 0
-                return self.skazat_pogodu(cherez)
+                m = POGODA_V_GORODE.search(t)
+                if not m:
+                    return self.skazat_pogodu(cherez)
+                # Погода в другом городе: убираем «завтра», «будет» и т. п. из названия
+                slova = [s for s in m.group(1).split() if s not in SLOVA_DNYA]
+                if not slova or slova[0] in NE_GOROD:
+                    return None
+                if not self.gorod.drugoj(" ".join(slova)):
+                    return None  # не город — пусть разбирается GigaChat
+                return self.skazat_pogodu(cherez, " ".join(slova))
             if KURS.search(t):
                 kody = kody_iz_teksta(t)
                 if kody or KURS_BEZ_VALYUTY.search(t):
                     return self.skazat_kurs(kody)
+            m = VIKIPEDIYA.fullmatch(t)
+            if m:
+                zapros = next(g for g in m.groups() if g)
+                if len(zapros.split()) <= 4 and not set(zapros.split()) & NE_VIKIPEDIYA:
+                    return self.skazat_iz_vikipedii(zapros)  # не нашлось — None, решит GigaChat
+        except OshibkaSeti:
+            return FRAZY_SPRAVOK["net_svyazi"]
         except Exception as oshibka:
             zhurnal.error("Справка не получилась: %s", type(oshibka).__name__)
             return FRAZY_SPRAVOK["oshibka"]
@@ -219,13 +254,10 @@ class Spravki:
                 return self._gotovo(self.zapomnit_gorod(str(a.get("gorod") or "")))
             if imya == "spravka_vikipedii":
                 try:
-                    najdeno = self.vikipediya.spravka(str(a.get("zapros") or ""))
+                    tekst = self.skazat_iz_vikipedii(str(a.get("zapros") or ""))
                 except OshibkaSeti:
                     return self._gotovo(FRAZY_SPRAVOK["net_svyazi"])
-                zhurnal.info("Справка: Википедия, %s", "нашёл" if najdeno else "не нашёл")
-                if not najdeno:
-                    return {"status": "ne_najdeno", "soobshenie": "В Википедии ничего не нашлось"}
-                return {"status": "gotovo", "istochnik": "Википедия", **najdeno}
+                return self._gotovo(tekst or FRAZY_SPRAVOK["net_v_vikipedii"])
         except Exception as oshibka:
             zhurnal.error("Справка %s не получилась: %s", imya, type(oshibka).__name__)
             return self._gotovo(FRAZY_SPRAVOK["oshibka"])

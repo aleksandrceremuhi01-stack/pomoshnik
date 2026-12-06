@@ -9,6 +9,7 @@
 """
 
 import logging
+import uuid
 from pathlib import Path
 
 from pomoshnik.mozg import OshibkaMozga, OtvetModeli
@@ -56,6 +57,9 @@ class PodklyuchenieGigaChat:
             verify_ssl_certs=True,   # проверку сертификатов не отключаем
             timeout=OZHIDANIE_SEK,
             max_retries=0,           # повторять не будем: человек просто попросит ещё раз
+            # Номер сессии (случайный, без личных данных): GigaChat запоминает начало разговора
+            # (инструкцию и описание функций), и повторно эти токены не оплачиваются
+            session_id=str(uuid.uuid4()),
         )
 
     def sprosit(self, soobshcheniya: list[dict], funkcii: list[dict] | None = None) -> OtvetModeli:
@@ -96,6 +100,7 @@ class PodklyuchenieGigaChat:
             rezultat.tokeny = {
                 "zapros": otvet.usage.prompt_tokens,
                 "otvet": otvet.usage.completion_tokens,
-                "vsego": otvet.usage.total_tokens,
+                "vsego": otvet.usage.total_tokens,   # по документации: уже без токенов из кэша
+                "iz_kesha": otvet.usage.precached_prompt_tokens or 0,
             }
         return rezultat

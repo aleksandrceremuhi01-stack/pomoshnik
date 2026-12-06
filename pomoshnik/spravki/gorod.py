@@ -94,6 +94,15 @@ class Gorod:
         zhurnal.info("Город человека сохранён")  # сам город в журнал не пишем
         return dannye
 
+    def nado_podskazat(self, skolko_raz: int = 2) -> bool:
+        """Сказать ли подсказку «назовите свой город»: только пока город угадан, и не больше 2 раз."""
+        dannye = self._prochitat()
+        if not dannye or dannye.get("sam") or dannye.get("podskazok", 0) >= skolko_raz:
+            return False
+        dannye["podskazok"] = dannye.get("podskazok", 0) + 1
+        self._zapisat(dannye)
+        return True
+
     def drugoj(self, nazvanie: str) -> dict | None:
         """Другой город (спросили погоду в Сочи). Не сохраняется на диск."""
         klyuch = nazvanie.strip().lower()

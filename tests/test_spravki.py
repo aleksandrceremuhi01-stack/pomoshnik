@@ -8,6 +8,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 import httpx
 import pytest
@@ -79,7 +80,7 @@ class Sajty:
             return httpx.Response(200, json=self.pogoda, headers={
                 "Expires": format_datetime(istekaet, usegmt=True), "Last-Modified": "Sun, 06 Dec 2026 09:18:42 GMT"})
         if host == "ru.wikipedia.org":
-            if zapros.url.params.get("prop") == "extracts":
+            if zapros.url.params.get("prop") == "extracts" and "байкал" in zapros.url.params["gsrsearch"].lower():
                 return httpx.Response(200, json={"query": {"pages": [{"title": "Байкал", "index": 1,
                                                                       "extract": "Байка́л — озеро на юге Восточной Сибири."}]}})
             # поиск Википедии не различает большие и маленькие буквы
@@ -119,7 +120,7 @@ def test_vremya_slovami():
     assert vremya.skolko_vremeni(datetime(2026, 12, 6, 21, 1)) == "Сейчас 21 час 1 минута."
     assert vremya.skolko_vremeni(datetime(2026, 12, 6, 3, 0)) == "Сейчас ровно 3 часа."
     assert vremya.kakoe_segodnya(datetime(2026, 12, 6)) == "Сегодня воскресенье, 6 декабря 2026 года."
-    assert vremya.dlya_gigachat(datetime(2026, 12, 6, 9, 7)) == " Сейчас воскресенье, 6 декабря 2026 года, 09:07."
+    assert vremya.dlya_gigachat(datetime(2026, 12, 6, 9, 7)) == "[Сейчас воскресенье, 6 декабря 2026 года, 09:07] "
 
 
 # ---------------- курсы ЦБ ----------------
@@ -131,10 +132,11 @@ def test_kursy_razbor_i_fraza():
     assert valyuty["KZT"][1] == 100
     sajty = Sajty()
     kursy = Kursy(internet(sajty))
-    assert kursy.skazat(["USD"]) == "Курс Центробанка на 5 декабря: Доллар США — 83 рубля 38 копеек."
-    assert "Тенге, за 100 — 18 рублей 24 копейки" in kursy.skazat(["KZT"])
+    assert kursy.skazat(["USD"]) == "Курс Центробанка на 5 декабря: доллар США — 83 рубля 38 копеек."
+    assert "тенге, за 100 — 18 рублей 24 копейки" in kursy.skazat(["KZT"])
     vse = kursy.skazat([])  # без валюты — доллар, евро и юань
-    assert "Доллар США" in vse and "Евро — 90 рублей 27 копеек" in vse and "Юань — 12 рублей 44 копейки" in vse
+    assert vse == ("Курс Центробанка на 5 декабря: доллар США — 83 рубля 38 копеек, "
+                   "евро — 90 рублей 27 копеек, юань — 12 рублей 44 копейки.")
     assert kursy.skazat(["XXX"]) == "Такой валюты нет в курсах Центробанка."
     assert len(sajty.k("www.cbr.ru")) == 1  # курс скачан один раз, дальше — из памяти
 
@@ -289,18 +291,20 @@ def test_bystrye_vremya_i_data(spravki):
 
 def test_bystrye_pogoda(spravki):
     s, sajty, _ = spravki
+    podskazka = FRAZY_SPRAVOK["podskazka"].format(imya="Добрыня")
     otvet = s.bystryj_otvet("Какая сегодня погода?")
     assert otvet.startswith("Сейчас в городе Бердск минус")
-    assert FRAZY_SPRAVOK["podskazka"].format(imya="Добрыня") in otvet  # город угадан — подсказка, как поправить
-    assert FRAZY_SPRAVOK["podskazka"].format(imya="Добрыня") not in s.bystryj_otvet("а какая погода завтра")
-    assert s.bystryj_otvet("сколько градусов на улице").startswith("Сейчас")
+    assert podskazka in otvet  # город угадан — подсказка, как поправить
+    assert podskazka in s.bystryj_otvet("а какая погода завтра")
+    assert podskazka not in s.bystryj_otvet("сколько градусов на улице")  # не больше двух раз
+    assert "я живу в," not in podskazka  # без недоговорённого «в,»
     assert s.bystryj_otvet("какая погода послезавтра").startswith("Послезавтра")
 
 
 @pytest.mark.parametrize("vopros", [
-    "какая погода в Сочи", "какая погода будет в субботу", "какая погода была вчера", "нужен ли зонт",
+    "какая погода будет в субботу", "какая погода в комнате", "какая погода в Абырвалге", "какая погода была вчера", "нужен ли зонт",
     "напиши письмо про погоду", "открой сайт погоды", "курс лечения", "сколько стоит хлеб",
-    "расскажи про Байкал", "как у тебя дела", "",
+    "расскажи о себе", "расскажи про погоду в мире", "как у тебя дела", "",
 ])
 def test_bystrye_slozhnoe_otdaem_gigachat(spravki, vopros):
     s, _, _ = spravki
@@ -309,9 +313,23 @@ def test_bystrye_slozhnoe_otdaem_gigachat(spravki, vopros):
 
 def test_bystrye_kurs(spravki):
     s, _, _ = spravki
-    assert s.bystryj_otvet("Какой курс доллара?") == "Курс Центробанка на 5 декабря: Доллар США — 83 рубля 38 копеек."
-    assert "Евро" in s.bystryj_otvet("почём евро")
-    assert "Юань" in s.bystryj_otvet("какой курс валют")
+    assert s.bystryj_otvet("Какой курс доллара?") == "Курс Центробанка на 5 декабря: доллар США — 83 рубля 38 копеек."
+    assert "евро" in s.bystryj_otvet("почём евро")
+    assert "юань" in s.bystryj_otvet("какой курс валют")
+
+
+def test_bystrye_pogoda_v_drugom_gorode(spravki):
+    s, _, fajl = spravki
+    assert s.bystryj_otvet("Какая погода в Сочи?").startswith("Сейчас в городе Бердск")  # образец Википедии — Бердск
+    assert s.bystryj_otvet("какая погода будет завтра в городе Сочи").startswith("Завтра в городе")
+    assert not fajl.exists() or json.loads(fajl.read_text(encoding="utf-8")).get("gorod") != "Сочи"
+
+
+def test_bystrye_vikipediya_bez_gigachat(spravki):
+    s, _, _ = spravki
+    assert s.bystryj_otvet("Расскажи про Байкал") == "В Википедии написано: Байкал — озеро на юге Восточной Сибири."
+    assert s.bystryj_otvet("что такое байкал").startswith("В Википедии написано")
+    assert s.bystryj_otvet("кто такой Абырвалг Петрович") is None  # не нашлось — решит GigaChat
 
 
 def test_bystrye_zapomnit_gorod(spravki):
@@ -345,7 +363,8 @@ def test_gorod_ne_v_zhurnale(spravki, caplog):
         s.bystryj_otvet("я живу в Бердске")
         s.bystryj_otvet("какая погода")
         s.vypolnit("spravka_vikipedii", {"zapros": "Байкал"})
-    assert caplog.text and "Бердск" not in caplog.text and "Байкал" not in caplog.text
+    tekst = unquote_plus(caplog.text)  # адреса в журнале могли быть закодированы (%D0%91...)
+    assert tekst and "Бердск" not in tekst and "Байкал" not in tekst and "lat=" not in tekst
 
 
 # ---------------- справки для GigaChat ----------------
@@ -363,10 +382,11 @@ def test_vypolnit_spravki(spravki):
     assert pogoda["zavershit"] and pogoda["skazat"].startswith("Завтра в городе Бердск")
     assert s.vypolnit("uznat_pogodu", {"cherez_dnej": "чепуха"})["skazat"].startswith("Сейчас")
     assert s.vypolnit("uznat_pogodu", {"cherez_dnej": 0, "gorod": "Сочи"})["skazat"].startswith("Сейчас в городе")
-    assert s.vypolnit("uznat_kurs", {"valyuty": ["eur"]})["skazat"].endswith("Евро — 90 рублей 27 копеек.")
+    assert s.vypolnit("uznat_kurs", {"valyuty": ["eur"]})["skazat"].endswith("евро — 90 рублей 27 копеек.")
     assert s.vypolnit("uznat_kurs", {"valyuty": "USD"})["skazat"].endswith("83 рубля 38 копеек.")
     viki = s.vypolnit("spravka_vikipedii", {"zapros": "Байкал"})
-    assert viki["status"] == "gotovo" and viki["istochnik"] == "Википедия" and not viki.get("zavershit")
+    assert viki["zavershit"] and viki["skazat"] == "В Википедии написано: Байкал — озеро на юге Восточной Сибири."
+    assert s.vypolnit("spravka_vikipedii", {"zapros": "Абырвалг"})["skazat"] == FRAZY_SPRAVOK["net_v_vikipedii"]
     assert s.vypolnit("zapomnit_gorod", {"gorod": "Бердск"})["skazat"].startswith("Запомнил")
     assert s.vypolnit("udalit_vse", {})["status"] == "nelzya"
     assert s.vypolnit("uznat_kurs", None)["status"] == "gotovo"
@@ -409,19 +429,36 @@ def test_mozg_pogoda_cherez_gigachat_odin_zapros(spravki):
     otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Нужен ли завтра зонтик?")
     assert otvet.startswith("Завтра в городе Бердск")
     assert len(g.prislano) == 1  # фраза готова — второй запрос к GigaChat не нужен
-    sistemnoe = g.prislano[0][0][0]["content"]
-    assert vremya.DNI_NEDELI[datetime.now().weekday()] in sistemnoe  # GigaChat знает, какое сегодня число
+    vopros = g.prislano[0][0][-1]["content"]
+    assert vopros.startswith("[Сейчас " + vremya.DNI_NEDELI[datetime.now().weekday()])  # GigaChat знает число
+    assert "Сейчас" not in g.prislano[0][0][0]["content"]  # инструкция не меняется — работает кэш GigaChat
     assert {f["name"] for f in g.prislano[0][1]} >= {"uznat_pogodu", "uznat_kurs", "spravka_vikipedii"}
 
 
-def test_mozg_vikipediya_pereskazyvaet_gigachat(spravki):
+def test_mozg_vikipediya_chitaet_programma(spravki):
     s, _, _ = spravki
-    g = Gigachat(funkciya("spravka_vikipedii", zapros="Байкал"), "В Википедии написано, что Байкал — озеро в Сибири.")
-    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Расскажи про Байкал")
-    assert otvet == "В Википедии написано, что Байкал — озеро в Сибири."
-    vtoroj = g.prislano[1][0]
-    assert vtoroj[-1]["role"] == "function" and vtoroj[-1]["name"] == "spravka_vikipedii"
-    assert "озеро на юге Восточной Сибири" in vtoroj[-1]["content"]
+    g = Gigachat(funkciya("spravka_vikipedii", zapros="Байкал"))
+    otvet = Mozg(g, "Добрыня", spravki=s).otvetit("Мне интересно узнать про самое глубокое озеро Байкал")
+    # GigaChat только выбрал справку; читает программа дословно — без искажений и второго запроса
+    assert otvet == "В Википедии написано: Байкал — озеро на юге Восточной Сибири."
+    assert len(g.prislano) == 1
+    assert mozg_istoriya_chistaya(s)
+
+
+def mozg_istoriya_chistaya(s):
+    mozg = Mozg(Gigachat("Хорошо"), "Добрыня", spravki=s)
+    mozg.otvetit("как дела")
+    return mozg.istoriya[0]["content"] == "как дела"  # в историю — вопрос без пометки о дате
+
+
+def test_dlya_chteniya():
+    from pomoshnik.spravki.vikipediya import dlya_chteniya
+    tekst = ("Байкал (бур. Байгал далай) — озеро тектонического происхождения. Самое глубокое озеро. "
+             "Юрий Гагарин (9 марта 1934 — 27 марта 1968) — лётчик. Ещё одно длинное предложение, которое " + "и " * 200)
+    vsluh = dlya_chteniya(tekst)
+    assert vsluh.startswith("Байкал — озеро тектонического происхождения. Самое глубокое озеро.")
+    assert "(9 марта 1934 — 27 марта 1968)" in vsluh and "бур." not in vsluh and len(vsluh) <= 400
+    assert dlya_chteniya("Первое. Обрезанное на середи...") == "Первое."
 
 
 def test_mozg_neizvestnaya_funkciya_bez_ruk(spravki):

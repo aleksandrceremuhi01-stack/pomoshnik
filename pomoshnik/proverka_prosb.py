@@ -50,11 +50,12 @@ PROSBY = [
 def proverit(podklyuchenie, imya: str, kompyuter: str = "", pechat=print) -> tuple[int, int]:
     """Отправляет просьбы и печатает, что выбрал GigaChat. Возвращает (верно, всего)."""
     instrukciya = (INSTRUKCIYA.format(imya=imya) + (O_KOMPYUTERE.format(kompyuter=kompyuter) if kompyuter else "")
-                   + O_DEJSTVIYAH + vremya.dlya_gigachat())
+                   + O_DEJSTVIYAH)
     verno = 0
     tokenov = 0
     for nomer, (prosba, ozhidaem) in enumerate(PROSBY, 1):
-        soobshcheniya = [{"role": "system", "content": instrukciya}, {"role": "user", "content": prosba}]
+        soobshcheniya = [{"role": "system", "content": instrukciya},
+                         {"role": "user", "content": vremya.dlya_gigachat() + prosba}]
         try:
             otvet = podklyuchenie.sprosit(soobshcheniya, FUNKCII)
         except OshibkaMozga as oshibka:

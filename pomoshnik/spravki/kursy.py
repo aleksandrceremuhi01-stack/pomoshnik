@@ -68,13 +68,14 @@ class Kursy:
             if kod not in valyuty:
                 continue
             nazvanie, nominal, kurs = valyuty[kod]
+            nazvanie = nazvanie[:1].lower() + nazvanie[1:]  # «доллар США», «евро» — внутри предложения
             if nominal == 1:
                 chasti.append(f"{nazvanie} — {rubli_slovami(kurs)}")
             else:
                 chasti.append(f"{nazvanie}, за {nominal} — {rubli_slovami(kurs)}")
         if not chasti:
             return "Такой валюты нет в курсах Центробанка."
-        return f"Курс Центробанка на {data_slovami(data, s_godom=False)}: " + ". ".join(chasti) + "."
+        return f"Курс Центробанка на {data_slovami(data, s_godom=False)}: " + ", ".join(chasti) + "."
 
 
 def kody_iz_teksta(tekst: str) -> list[str]:

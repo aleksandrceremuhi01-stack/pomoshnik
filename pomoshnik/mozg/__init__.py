@@ -127,16 +127,16 @@ class Mozg:
                 return bystryj
             if self.podklyuchenie is None:
                 return FRAZY["net_klyucha"]
-            instrukciya = self.instrukciya
-            if self.spravki is not None:
-                instrukciya += vremya.dlya_gigachat()  # какое сегодня число и время
-            soobshcheniya = [{"role": "system", "content": instrukciya}]
+            # Инструкция всегда одинаковая: тогда GigaChat берёт её из кэша и не берёт за неё плату
+            soobshcheniya = [{"role": "system", "content": self.instrukciya}]
             if self.soobshenij_v_istorii > 0:
                 soobshcheniya += self.istoriya[-self.soobshenij_v_istorii:]
-            soobshcheniya.append({"role": "user", "content": vopros})
+            # Какое сегодня число — в конце, к самому вопросу (около 15 токенов)
+            sejchas = vremya.dlya_gigachat() if self.spravki is not None else ""
+            soobshcheniya.append({"role": "user", "content": sejchas + vopros})
             funkcii = self.funkcii or None
 
-            vsego = {"zapros": 0, "otvet": 0, "vsego": 0}
+            vsego = {"zapros": 0, "otvet": 0, "vsego": 0, "iz_kesha": 0}
             dejstvij = 0
             itog = None
             try:
@@ -179,8 +179,8 @@ class Mozg:
             if vsego["vsego"]:
                 # Пригодится, чтобы посчитать, сколько стоит один пользователь в месяц
                 zhurnal.info(
-                    "Токены GigaChat: запрос %s, ответ %s, всего %s; действий: %s",
-                    vsego["zapros"], vsego["otvet"], vsego["vsego"], dejstvij,
+                    "Токены GigaChat: запрос %s (из них из кэша %s), ответ %s, к оплате %s; действий: %s",
+                    vsego["zapros"], vsego["iz_kesha"], vsego["otvet"], vsego["vsego"], dejstvij,
                 )
             if itog in (FRAZY["oshibka"], FRAZY["net_svyazi"], FRAZY["klyuch"], FRAZY["zanyat"], FRAZY["zakonchilos"]):
                 return itog  # беду в историю разговора не записываем
