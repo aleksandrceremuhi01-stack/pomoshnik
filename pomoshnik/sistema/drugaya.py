@@ -28,3 +28,23 @@ def sozdat_golos(skorost: float, nazvanie: str = ""):
 
 
 KAK_DOBAVIT_GOLOS = "Не нашёл русский голос."
+
+
+# Для проверок: вместо настоящего открытия только запоминаем, что открыли бы
+otkryto: list = []
+
+
+def papki_polzovatelya() -> dict:
+    from pathlib import Path
+
+    doma = Path.home()
+    return {"documents": doma / "Documents", "desktop": doma / "Desktop",
+            "downloads": doma / "Downloads", "pictures": doma / "Pictures"}
+
+
+def otkryt_fajl(put) -> None:
+    otkryto.append(str(put))
+
+
+def otkryt_sajt(adres: str) -> None:
+    otkryto.append(adres)

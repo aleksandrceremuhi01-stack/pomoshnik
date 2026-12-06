@@ -11,6 +11,8 @@
 import logging
 import time
 
+from pomoshnik.ruki.bezopasnost import ponyat_otvet
+
 zhurnal = logging.getLogger(__name__)
 
 # Все сообщения для человека — в одном месте, простыми словами
@@ -21,6 +23,8 @@ SOOBSHCHENIYA = {
     "zhdu": "Жду. Позовите меня: «{}»",
     "slushayu": "Слушаю",
     "dumayu": "Думаю",
+    "da_ili_net": "Скажите «да» или «нет»",
+    "chitayu": "Читаю",
     "otvechayu": "Отвечаю",
     "ne_rasslyshal": "Не расслышал. Скажите ещё раз, пожалуйста.",
     "oshibka": "Что-то пошло не так. Закройте программу и запустите её ещё раз.",
@@ -37,7 +41,7 @@ class Razgovor:
     """
 
     def __init__(self, okno, golos, ushi, mikrofon, imya: str, pauza_posle_rechi: float = 0.4,
-                 mozg=None):
+                 mozg=None, zhdat_podtverzhdeniya_sek: float = 15.0):
         self.okno = okno
         self.golos = golos
         self.ushi = ushi
@@ -47,6 +51,7 @@ class Razgovor:
         # Сколько подождать после своей речи: эхо в комнате доходит до микрофона с опозданием
         self.pauza_posle_rechi = pauza_posle_rechi
         self.mozg = mozg  # отвечает на вопросы (otvetit); None — просто повторять
+        self.zhdat_podtverzhdeniya_sek = zhdat_podtverzhdeniya_sek
 
     def zhdu(self) -> None:
         self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["zhdu"].format(self.imya))
@@ -63,7 +68,9 @@ class Razgovor:
                 self.otvetit(f"Вы сказали: {sobytie.tekst}")
                 return
             self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["dumayu"])
-            otvet = self.mozg.otvetit(tekst)  # никогда не падает, при беде — спокойная фраза
+            # Никогда не падает, при беде — спокойная фраза. Для действий мозг может
+            # спросить «да/нет» и прочитать документ вслух.
+            otvet = self.mozg.otvetit(tekst, podtverdit=self.sprosit_da_net, skazat=self.prochitat_vsluh)
             self.okno.pokazat_tekst(otvet)
             self.otvetit(otvet)
         elif sobytie.vid == "ne_rasslyshal":
@@ -85,3 +92,42 @@ class Razgovor:
         if self.mikrofon is not None:
             self.mikrofon.ochistit()
         self.ushi.sbrosit()
+
+    def prochitat_vsluh(self, tekst: str) -> None:
+        """Читает вслух длинный текст (например, документ) по просьбе человека."""
+        self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["chitayu"])
+        self.skazat(tekst)
+        self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["dumayu"])
+
+    def sprosit_da_net(self, vopros: str) -> bool:
+        """Спрашивает разрешение вслух и ждёт ответ без имени. True — только если сказали «да».
+
+        Нет ответа за zhdat_podtverzhdeniya_sek секунд, «нет» или что-то непонятное — False.
+        """
+        self.okno.pokazat_tekst(vopros)
+        self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["da_ili_net"])
+        self.skazat(vopros + " Скажите да или нет.")
+        otvet = self.uslyshat_otvet()
+        razreshil = ponyat_otvet(otvet) if otvet else False
+        zhurnal.info("Подтверждение: %s", "да" if razreshil else "нет")
+        self.okno.pokazat_sostoyanie(SOOBSHCHENIYA["dumayu"])
+        return razreshil
+
+    def uslyshat_otvet(self) -> str | None:
+        """Слушает микрофон, пока человек не ответит или не выйдет время. Текст ответа или None."""
+        if self.mikrofon is None:
+            return None
+        self.ushi.zhdat_otveta(self.zhdat_podtverzhdeniya_sek)
+        # Запас по часам на случай, если звук перестал приходить
+        konec = time.monotonic() + self.zhdat_podtverzhdeniya_sek + 5
+        while time.monotonic() < konec:
+            kusok = self.mikrofon.sleduyushchij()
+            if kusok is None:
+                continue
+            for sobytie in self.ushi.prinyat_zvuk(kusok):
+                if sobytie.vid == "fraza":
+                    self.okno.pokazat_tekst(sobytie.tekst[:1].upper() + sobytie.tekst[1:])
+                    return sobytie.tekst
+                if sobytie.vid == "ne_rasslyshal":
+                    return None
+        return None

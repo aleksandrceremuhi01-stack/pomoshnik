@@ -5,3 +5,4 @@ sounddevice>=0.5,<1     # микрофон (MIT)
 numpy>=2,<3             # работа со звуком (BSD)
 comtypes>=1.4,<2; sys_platform == "win32"   # голос Windows (MIT), только на Windows
 gigachat>=0.2.4,<1      # официальная библиотека GigaChat от Сбера (MIT)
+python-docx>=1.1,<2      # чтение и запись документов Word .docx (MIT)

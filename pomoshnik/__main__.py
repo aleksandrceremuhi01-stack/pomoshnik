@@ -5,6 +5,7 @@
     python -m pomoshnik --skazhi "текст" — произнести текст голосом и выйти (проверка голоса)
     python -m pomoshnik --sprosi "текст" — спросить GigaChat, показать и сказать ответ (проверка мозга)
     python -m pomoshnik --klyuch         — вставить ключ GigaChat (сохранится в config/secrets.toml)
+    python -m pomoshnik --proverka-ruk   — проверить на 20 просьбах, верно ли GigaChat выбирает действие
 """
 
 import logging
@@ -13,7 +14,7 @@ import sys
 import threading
 
 from pomoshnik import __version__, sistema
-from pomoshnik.nastrojki import FAJL_SEKRETOV, Nastrojki, zagruzit_klyuch_gigachat, zagruzit_nastrojki
+from pomoshnik.nastrojki import FAJL_SEKRETOV, PAPKA_PROEKTA, Nastrojki, zagruzit_klyuch_gigachat, zagruzit_nastrojki
 from pomoshnik.razgovor import SOOBSHCHENIYA, Razgovor
 from pomoshnik.zhurnal import nastroit_zhurnal
 
@@ -45,26 +46,54 @@ def proverit_golos(n: Nastrojki, tekst: str) -> None:
     golos.skazat(tekst)
 
 
+PAPKA_KOPIJ = PAPKA_PROEKTA / "backups"  # копии документов перед изменением
+
+
 def sozdat_mozg(n: Nastrojki, klyuch: str | None):
-    """Мозг с подключением к GigaChat. Без ключа мозг вежливо скажет, что не подключён."""
+    """Мозг с подключением к GigaChat и руками. Без ключа мозг вежливо скажет, что не подключён."""
     from pomoshnik.mozg import Mozg, sozdat_podklyuchenie
+    from pomoshnik.ruki import sozdat_ruki
 
     try:
         podklyuchenie = sozdat_podklyuchenie(n, klyuch)
     except Exception as oshibka:
         zhurnal.error("Не удалось подготовить GigaChat: %s", type(oshibka).__name__)
         podklyuchenie = None
-    return Mozg(podklyuchenie, n.imya, n.soobshenij_v_istorii, kompyuter=sistema.tekushchaya().KOMPYUTER)
+    try:
+        ruki = sozdat_ruki(n, sistema.tekushchaya(), PAPKA_KOPIJ)
+    except Exception as oshibka:
+        # Без рук помощник всё равно разговаривает, просто не делает действий
+        zhurnal.error("Не удалось подготовить руки: %s", type(oshibka).__name__)
+        ruki = None
+    return Mozg(podklyuchenie, n.imya, n.soobshenij_v_istorii, kompyuter=sistema.tekushchaya().KOMPYUTER,
+                ruki=ruki, maks_dejstvij=n.maks_dejstvij_na_prosbu)
 
 
 def sprosit_mozg(n: Nastrojki, klyuch: str | None, vopros: str) -> None:
     """Задаёт один вопрос GigaChat, печатает и произносит ответ. Для проверки без микрофона."""
     from pomoshnik.golos import Golos
 
-    print(f"Вопрос: {vopros}")
-    otvet = sozdat_mozg(n, klyuch).otvetit(vopros)
-    print(f"Ответ: {otvet}")
+    from pomoshnik.ruki.bezopasnost import ponyat_otvet
+
     golos = Golos(n.skorost_rechi, n.golos)
+
+    def skazat(tekst):
+        print(f"Говорю: {tekst}")
+        if golos.est_golos:
+            golos.skazat(tekst)
+
+    def podtverdit(vopros):
+        # В проверке без микрофона разрешение спрашиваем в окне Терминала
+        print(f"Вопрос: {vopros} Напишите да или нет и нажмите Enter.")
+        try:
+            otvet = input("> ")
+        except EOFError:
+            otvet = ""
+        return ponyat_otvet(otvet)
+
+    print(f"Вопрос: {vopros}")
+    otvet = sozdat_mozg(n, klyuch).otvetit(vopros, podtverdit=podtverdit, skazat=skazat)
+    print(f"Ответ: {otvet}")
     if golos.est_golos:
         golos.skazat(otvet)
 
@@ -142,7 +171,8 @@ def rabota_ushej(n: Nastrojki, okno, klyuch: str | None = None) -> None:
         zhurnal.info("Уши, голос и мозг готовы, жду имя")
 
         with Mikrofon(CHASTOTA) as mikrofon:
-            razgovor = Razgovor(okno, golos, ushi, mikrofon, n.imya, mozg=mozg)
+            razgovor = Razgovor(okno, golos, ushi, mikrofon, n.imya, mozg=mozg,
+                                zhdat_podtverzhdeniya_sek=n.zhdat_podtverzhdeniya_sek)
             razgovor.zhdu()
             while True:
                 kusok = mikrofon.sleduyushchij()
@@ -174,6 +204,16 @@ def main() -> None:
         return
     if "--klyuch" in sys.argv:
         vvesti_klyuch()
+        return
+    if "--proverka-ruk" in sys.argv:
+        from pomoshnik.mozg import sozdat_podklyuchenie
+        from pomoshnik.proverka_prosb import proverit
+
+        podklyuchenie = sozdat_podklyuchenie(n, klyuch)
+        if podklyuchenie is None:
+            print("Сначала добавьте ключ GigaChat: python -m pomoshnik --klyuch")
+            return
+        proverit(podklyuchenie, n.imya, sistema.tekushchaya().KOMPYUTER)
         return
     if "--sprosi" in sys.argv:
         nomer = sys.argv.index("--sprosi")

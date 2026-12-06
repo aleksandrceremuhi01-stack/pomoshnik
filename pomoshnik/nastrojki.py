@@ -35,6 +35,7 @@ class Nastrojki:
     soobshenij_v_istorii: int = 6
     maks_dejstvij_na_prosbu: int = 5
     razreshennye_papki: list = field(default_factory=lambda: list(DOPUSTIMYE_PAPKI))
+    papka_proverki: str = ""
 
 
 def _vzyat(razdel: dict, klyuch: str, po_umolchaniyu, tip, minimum=None, maksimum=None):
@@ -96,6 +97,14 @@ def zagruzit_nastrojki(put: Path = FAJL_NASTROEK) -> Nastrojki:
         n.razreshennye_papki = list(dict.fromkeys(horoshie))
     else:
         zhurnal.warning("Список разрешённых папок испорчен, беру по умолчанию")
+
+    # Папка для проверки: только простое имя одной папки внутри Документов,
+    # без «..», слэшей и прочего, чтобы через неё нельзя было выйти наружу.
+    papka = _vzyat(razdel("ruki"), "papka_proverki", n.papka_proverki, str).strip()
+    if papka and (len(papka) > 60 or papka.startswith(".") or any(z in papka for z in '/\\:*?"<>|')):
+        zhurnal.warning("Папка для проверки названа странно, работаю без неё")
+        papka = ""
+    n.papka_proverki = papka
 
     return n
 

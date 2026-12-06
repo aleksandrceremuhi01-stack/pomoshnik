@@ -84,6 +84,16 @@ class Ushi:
         self.sostoyanie = ZHDU
         self.zhdu_prodolzheniya_do = None
 
+    def zhdat_otveta(self, sek: float) -> None:
+        """Слушать ответ БЕЗ имени (например, «да» или «нет» на вопрос помощника).
+
+        Следующая фраза целиком придёт как событие «fraza». Если за sek секунд
+        ничего не сказали — событие «ne_rasslyshal».
+        """
+        self.potok = self.r.create_stream()
+        self.sostoyanie = SLUSHAYU
+        self.zhdu_prodolzheniya_do = self.vremya + sek
+
     def prinyat_zvuk(self, kusok) -> list[Sobytie]:
         """Принимает кусочек звука (числа от -1 до 1, 16000 в секунду). Возвращает события."""
         sobytiya: list[Sobytie] = []

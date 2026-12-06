@@ -11,7 +11,7 @@
 import logging
 from pathlib import Path
 
-from pomoshnik.mozg import OshibkaMozga
+from pomoshnik.mozg import OshibkaMozga, OtvetModeli
 from pomoshnik.nastrojki import PAPKA_PROEKTA
 
 zhurnal = logging.getLogger(__name__)
@@ -58,27 +58,44 @@ class PodklyuchenieGigaChat:
             max_retries=0,           # повторять не будем: человек просто попросит ещё раз
         )
 
-    def sprosit(self, soobshcheniya: list[dict]) -> tuple[str, dict]:
-        from gigachat.models import Chat, Messages
+    def sprosit(self, soobshcheniya: list[dict], funkcii: list[dict] | None = None) -> OtvetModeli:
+        """Отправляет разговор (и, если есть, описание действий) и возвращает ответ модели."""
+        from gigachat.models import Chat, Function, FunctionCall, Messages
 
-        zapros = Chat(
-            model=self.model,
-            messages=[Messages(role=s["role"], content=s["content"]) for s in soobshcheniya],
-        )
+        def soobshchenie(s: dict) -> Messages:
+            dannye = {"role": s["role"], "content": s.get("content", "")}
+            if s.get("function_call"):
+                dannye["function_call"] = FunctionCall(**s["function_call"])
+            if s.get("functions_state_id"):
+                dannye["functions_state_id"] = s["functions_state_id"]
+            if s.get("name"):
+                dannye["name"] = s["name"]
+            return Messages(**dannye)
+
+        zapros = {"model": self.model, "messages": [soobshchenie(s) for s in soobshcheniya]}
+        if funkcii:
+            zapros["functions"] = [Function.model_validate(f) for f in funkcii]
+            zapros["function_call"] = "auto"
         try:
-            otvet = self.klient.chat(zapros)
+            otvet = self.klient.chat(Chat(**zapros))
         except Exception as oshibka:
             # В журнал — только вид ошибки и код, без содержимого (там может быть лишнее)
             zhurnal.error(
                 "Ошибка GigaChat: %s %s", type(oshibka).__name__, getattr(oshibka, "status_code", "")
             )
             raise perevesti_oshibku(oshibka) from None
-        tekst = otvet.choices[0].message.content if otvet.choices else ""
-        tokeny = {}
+
+        rezultat = OtvetModeli()
+        if otvet.choices:
+            s = otvet.choices[0].message
+            rezultat.tekst = s.content or ""
+            if s.function_call:
+                rezultat.funkciya = {"name": s.function_call.name, "arguments": s.function_call.arguments or {}}
+            rezultat.functions_state_id = s.functions_state_id
         if otvet.usage:
-            tokeny = {
+            rezultat.tokeny = {
                 "zapros": otvet.usage.prompt_tokens,
                 "otvet": otvet.usage.completion_tokens,
                 "vsego": otvet.usage.total_tokens,
             }
-        return tekst, tokeny
+        return rezultat

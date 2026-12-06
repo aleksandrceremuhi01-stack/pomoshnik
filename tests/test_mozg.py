@@ -1,5 +1,6 @@
 """Проверки мозга (GigaChat) без интернета: вместо GigaChat — поддельное подключение."""
 
+import copy
 import logging
 import threading
 import time
@@ -9,7 +10,7 @@ import pytest
 from gigachat import exceptions as e
 
 from pomoshnik import __main__ as glavnaya
-from pomoshnik.mozg import FRAZY, INSTRUKCIYA, Mozg, OshibkaMozga, ochistit_dlya_rechi, sozdat_podklyuchenie
+from pomoshnik.mozg import FRAZY, INSTRUKCIYA, Mozg, OshibkaMozga, OtvetModeli, ochistit_dlya_rechi, sozdat_podklyuchenie
 from pomoshnik.mozg.gigachat_pryamo import perevesti_oshibku
 from pomoshnik.nastrojki import Nastrojki, zagruzit_klyuch_gigachat
 from pomoshnik.razgovor import SOOBSHCHENIYA, Razgovor
@@ -17,25 +18,35 @@ from pomoshnik.ushi.raspoznavanie import Sobytie
 
 
 class PoddelnoePodklyuchenie:
-    """Притворяется GigaChat: запоминает, что ему прислали, и отвечает заготовкой."""
+    """Притворяется GigaChat: запоминает, что ему прислали, и отвечает заготовкой.
 
-    def __init__(self, otvet="Здравствуйте! Чем помочь?", oshibka=None, zaderzhka=0.0):
+    otvety — очередь ответов по порядку: строка (текст) или OtvetModeli (например, с действием).
+    """
+
+    def __init__(self, otvet="Здравствуйте! Чем помочь?", oshibka=None, zaderzhka=0.0, otvety=None):
         self.otvet = otvet
         self.oshibka = oshibka
         self.zaderzhka = zaderzhka
+        self.otvety = list(otvety or [])
         self.prislano = []
+        self.funkcii = []
         self.odnovremenno = 0
         self.maks_odnovremenno = 0
 
-    def sprosit(self, soobshcheniya):
+    def sprosit(self, soobshcheniya, funkcii=None):
         self.odnovremenno += 1
         self.maks_odnovremenno = max(self.maks_odnovremenno, self.odnovremenno)
         try:
             time.sleep(self.zaderzhka)
-            self.prislano.append(soobshcheniya)
+            self.prislano.append(copy.deepcopy(soobshcheniya))
+            self.funkcii.append(funkcii)
             if self.oshibka:
                 raise self.oshibka
-            return self.otvet, {"zapros": 50, "otvet": 10, "vsego": 60}
+            otvet = self.otvety.pop(0) if self.otvety else self.otvet
+            if isinstance(otvet, str):
+                otvet = OtvetModeli(tekst=otvet)
+            otvet.tokeny = {"zapros": 50, "otvet": 10, "vsego": 60}
+            return otvet
         finally:
             self.odnovremenno -= 1
 

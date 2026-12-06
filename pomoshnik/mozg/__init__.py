@@ -10,9 +10,11 @@
 Главное правило: мозг никогда не роняет программу и не показывает технических ошибок.
 """
 
+import json
 import logging
 import re
 import threading
+from dataclasses import dataclass, field
 
 zhurnal = logging.getLogger(__name__)
 
@@ -42,7 +44,18 @@ FRAZY = {
     "zakonchilos": "Закончился запас бесплатных ответов GigaChat. Попросите родных проверить.",
     "oshibka": "Что-то пошло не так. Попробуйте, пожалуйста, ещё раз чуть позже.",
     "pusto": "Простите, я не нашёл, что ответить. Скажите, пожалуйста, по-другому.",
+    "mnogo_dejstvij": "Я уже сделал {} действий подряд и остановился. Скажите, что делать дальше.",
 }
+
+
+@dataclass
+class OtvetModeli:
+    """Что вернула нейросеть: текст или просьбу выполнить действие (функцию)."""
+
+    tekst: str = ""
+    funkciya: dict | None = None        # {"name": ..., "arguments": {...}}
+    functions_state_id: str | None = None
+    tokeny: dict = field(default_factory=dict)
 
 
 class OshibkaMozga(Exception):
@@ -66,20 +79,32 @@ def ochistit_dlya_rechi(tekst: str) -> str:
 
 
 class Mozg:
-    """Задаёт вопросы GigaChat и возвращает ответ, который можно сразу сказать вслух."""
+    """Задаёт вопросы GigaChat и возвращает ответ, который можно сразу сказать вслух.
 
-    def __init__(self, podklyuchenie, imya: str, soobshenij_v_istorii: int = 6, kompyuter: str = ""):
+    Если подключены «руки», GigaChat может попросить выполнить действие. Тогда мозг
+    передаёт просьбу рукам, а результат — обратно GigaChat (как в Cline). Не больше
+    maks_dejstvij действий на одну просьбу.
+    """
+
+    def __init__(self, podklyuchenie, imya: str, soobshenij_v_istorii: int = 6, kompyuter: str = "",
+                 ruki=None, maks_dejstvij: int = 5):
         self.podklyuchenie = podklyuchenie  # None, если ключа нет
         self.instrukciya = INSTRUKCIYA.format(imya=imya)
         if kompyuter:
             self.instrukciya += O_KOMPYUTERE.format(kompyuter=kompyuter)
         self.soobshenij_v_istorii = soobshenij_v_istorii
         self.istoriya: list[dict] = []
+        self.ruki = ruki
+        self.maks_dejstvij = maks_dejstvij
         # Бесплатный режим разрешает только один запрос за раз: замок не пускает второй
         self.zamok = threading.Lock()
 
-    def otvetit(self, vopros: str) -> str:
-        """Возвращает ответ для человека. Никогда не выбрасывает ошибок."""
+    def otvetit(self, vopros: str, podtverdit=None, skazat=None) -> str:
+        """Возвращает ответ для человека. Никогда не выбрасывает ошибок.
+
+        podtverdit(вопрос) -> bool — спросить у человека «да/нет» (для действий);
+        skazat(текст) — сказать вслух сразу (например, прочитать документ).
+        """
         if self.podklyuchenie is None:
             return FRAZY["net_klyucha"]
         with self.zamok:
@@ -87,31 +112,62 @@ class Mozg:
             if self.soobshenij_v_istorii > 0:
                 soobshcheniya += self.istoriya[-self.soobshenij_v_istorii:]
             soobshcheniya.append({"role": "user", "content": vopros})
+            funkcii = self.ruki.funkcii if self.ruki is not None else None
+
+            vsego = {"zapros": 0, "otvet": 0, "vsego": 0}
+            dejstvij = 0
+            itog = None
             try:
-                otvet, tokeny = self.podklyuchenie.sprosit(soobshcheniya)
+                while itog is None:
+                    otvet = self.podklyuchenie.sprosit(soobshcheniya, funkcii)
+                    for k in vsego:
+                        vsego[k] += (otvet.tokeny or {}).get(k) or 0
+
+                    if not (otvet.funkciya and self.ruki is not None):
+                        itog = ochistit_dlya_rechi(otvet.tekst or "") or FRAZY["pusto"]
+                        break
+                    if dejstvij >= self.maks_dejstvij:
+                        itog = FRAZY["mnogo_dejstvij"].format(dejstvij)
+                        break
+                    dejstvij += 1
+                    imya = otvet.funkciya.get("name", "")
+                    argumenty = otvet.funkciya.get("arguments") or {}
+                    rezultat = self.ruki.vypolnit(imya, argumenty, podtverdit, skazat)
+                    if rezultat.get("status") in ("otmeneno", "otkaz"):
+                        # Человек сказал «нет» или просьба про пароли/карты: отвечает сама программа
+                        itog = rezultat["skazat"]
+                        break
+                    soobshcheniya.append({
+                        "role": "assistant", "content": "",
+                        "function_call": {"name": imya, "arguments": argumenty},
+                        "functions_state_id": otvet.functions_state_id,
+                    })
+                    soobshcheniya.append({
+                        "role": "function", "name": imya,
+                        "content": json.dumps(rezultat, ensure_ascii=False),
+                    })
             except OshibkaMozga as oshibka:
                 zhurnal.warning("GigaChat не ответил: %s", oshibka.vid)
-                return FRAZY.get(oshibka.vid, FRAZY["oshibka"])
+                itog = FRAZY.get(oshibka.vid, FRAZY["oshibka"])
             except Exception as oshibka:
                 zhurnal.error("Неожиданная ошибка мозга: %s", type(oshibka).__name__)
-                return FRAZY["oshibka"]
+                itog = FRAZY["oshibka"]
 
-            if tokeny:
+            if vsego["vsego"]:
                 # Пригодится, чтобы посчитать, сколько стоит один пользователь в месяц
                 zhurnal.info(
-                    "Токены GigaChat: запрос %s, ответ %s, всего %s",
-                    tokeny.get("zapros"), tokeny.get("otvet"), tokeny.get("vsego"),
+                    "Токены GigaChat: запрос %s, ответ %s, всего %s; действий: %s",
+                    vsego["zapros"], vsego["otvet"], vsego["vsego"], dejstvij,
                 )
-            otvet = ochistit_dlya_rechi(otvet or "")
-            if not otvet:
-                return FRAZY["pusto"]
+            if itog in (FRAZY["oshibka"], FRAZY["net_svyazi"], FRAZY["klyuch"], FRAZY["zanyat"], FRAZY["zakonchilos"]):
+                return itog  # беду в историю разговора не записываем
             self.istoriya += [
                 {"role": "user", "content": vopros},
-                {"role": "assistant", "content": otvet},
+                {"role": "assistant", "content": itog},
             ]
             # Храним не больше, чем нужно отправлять
             self.istoriya = self.istoriya[-self.soobshenij_v_istorii:] if self.soobshenij_v_istorii else []
-            return otvet
+            return itog
 
 
 def sozdat_podklyuchenie(nastrojki, klyuch: str | None):
